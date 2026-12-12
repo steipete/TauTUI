@@ -103,4 +103,59 @@ struct SettingsListTests {
         #expect(selectedLine?.contains("Pick") == true)
         #expect(mainLines.joined(separator: "\n").contains("chosen"))
     }
+
+    @Test
+    func `narrow width keeps the footer and a long label inside the line`() {
+        let list = SettingsList(
+            items: [
+                .init(
+                    id: "mode",
+                    label: "A very long setting label",
+                    currentValue: "enabled-value"),
+            ],
+            onChange: { _, _ in },
+            onCancel: {})
+
+        let wide = list.render(width: 80)
+        #expect(wide.joined(separator: "\n").contains("Esc to cancel"))
+        for line in wide {
+            #expect(VisibleWidth.measure(line) <= 80)
+        }
+
+        for width in [0, 1, 8, 20, 38] {
+            let lines = list.render(width: width)
+            #expect(!lines.isEmpty)
+            for line in lines {
+                #expect(VisibleWidth.measure(line) <= width)
+            }
+        }
+    }
+}
+
+extension SettingsListTests {
+    @Test
+    func `wide panes keep long labels that fit`() {
+        let label = "A setting label that differs near its ending"
+        let list = SettingsList(
+            items: [.init(id: "mode", label: label, currentValue: "on")],
+            onChange: { _, _ in },
+            onCancel: {})
+        let lines = list.render(width: 80).map { Ansi.stripCodes($0) }
+        #expect(lines.contains { $0.contains(label) && $0.contains("on") })
+    }
+}
+
+extension SettingsListTests {
+    @Test
+    func `long labels leave room for short current values`() {
+        let list = SettingsList(
+            items: [.init(id: "mode", label: String(repeating: "L", count: 60), currentValue: "On")],
+            onChange: { _, _ in },
+            onCancel: {})
+        for width in [14, 40, 80] {
+            let lines = list.render(width: width).map { Ansi.stripCodes($0) }
+            #expect(lines.contains { $0.contains("On") })
+            #expect(lines.allSatisfy { VisibleWidth.measure($0) <= width })
+        }
+    }
 }

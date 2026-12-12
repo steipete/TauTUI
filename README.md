@@ -220,7 +220,7 @@ TauTUI mirrors pi-tui’s renderer:
 2. **Resize / change above viewport** – `CSI 3J`, `CSI 2J`, full redraw.
 3. **Diff** – compute first/last changed lines, move cursor, clear to end, rewrite modified lines only.
 
-`VisibleWidth.measure` strips ANSI and normalizes tabs (3 spaces) so layout matches the TypeScript implementation.
+`VisibleWidth.measure` strips ANSI and normalizes tabs (3 spaces) so layout matches the TypeScript implementation. Select and settings lists, image fallback text, nested blockquotes, and table columns stay within the requested render width. Leading whitespace wraps to the content width; oversized separators after visible text are discarded without inserting blank rows.
 
 ## Terminal Interface
 

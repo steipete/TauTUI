@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [0.2.4] - Unreleased
 
+- Keep select/settings lists, image fallback text, nested blockquotes, and rounded table columns within the terminal width; wrap leading whitespace without adding blank separator rows, and preserve ANSI styling while truncating. Thanks @SebTardif (#22, #23, #25, #26, #27, #30).
+- Update swift-system to 1.9.1.
+
 ## [0.2.3] - 2026-11-15
 **Highlights:** Oversized Kitty key codepoints no longer crash terminal input; Swift dependencies are refreshed.
 
