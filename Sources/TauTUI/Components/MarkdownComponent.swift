@@ -297,12 +297,20 @@ private final class Renderer {
     }
 
     private func renderBlockQuote(_ quote: BlockQuote) {
-        let innerRenderer = Renderer(maxWidth: max(maxWidth - 2, 1), theme: self.theme)
+        let prefix = self.maxWidth > 2 ? "│ " : (self.maxWidth == 2 ? "│" : "")
+        let innerWidth = self.maxWidth - VisibleWidth.measure(prefix)
+        let innerRenderer = Renderer(maxWidth: innerWidth, theme: self.theme)
         quote.children.forEach { innerRenderer.visit($0) }
         for line in innerRenderer.lines {
-            self.lines.append(self.theme.quoteBorder("│ ") + self.theme.quote(self.theme.italic(line)))
+            let prefixed = self.theme.quoteBorder(prefix) + self.theme.quote(self.theme.italic(line))
+            self.lines.append(self.clippedToWidth(prefixed))
         }
         self.lines.append("")
+    }
+
+    private func clippedToWidth(_ line: String) -> String {
+        guard VisibleWidth.measure(line) > self.maxWidth else { return line }
+        return TruncatedText.truncate(line, toWidth: self.maxWidth, ellipsis: "")
     }
 
     private func renderCodeBlock(_ code: CodeBlock) {
@@ -377,6 +385,15 @@ private final class Renderer {
                 widths[i] += 1
                 remaining -= 1
                 i += 1
+            }
+
+            var overflow = widths.reduce(0, +) - availableForCells
+            while overflow > 0 {
+                guard let widest = widths.indices.max(by: { widths[$0] < widths[$1] }),
+                      widths[widest] > 1
+                else { break }
+                widths[widest] -= 1
+                overflow -= 1
             }
 
             columnWidths = widths

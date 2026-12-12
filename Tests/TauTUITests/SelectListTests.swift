@@ -28,6 +28,53 @@ struct SelectListTests {
     }
 
     @Test
+    func `long label stays within the terminal width`() {
+        let label = String(repeating: "A", count: 200)
+        let list = SelectList(items: [SelectItem(value: "a", label: label)], maxVisible: 1)
+        let rendered = list.render(width: 80)
+        for line in rendered {
+            #expect(VisibleWidth.measure(Ansi.stripCodes(line)) <= 80)
+        }
+    }
+
+    @Test
+    func `selected label keeps its letters and sgr sequences`() {
+        let label = String(repeating: "A", count: 200)
+        let list = SelectList(items: [SelectItem(value: "a", label: label)], maxVisible: 1)
+
+        let wide = list.render(width: 80)[0]
+        #expect(Ansi.stripCodes(wide).filter { $0 == "A" }.count == 75)
+        #expect(wide.contains("\u{001B}[34m"))
+        #expect(wide.contains("\u{001B}[1m"))
+        #expect(wide.contains("\u{001B}[0m..."))
+        #expect(Ansi.stripCodes(wide).contains("34m") == false)
+
+        let narrow = list.render(width: 10)[0]
+        #expect(Ansi.stripCodes(narrow).filter { $0 == "A" }.count == 5)
+        #expect(Ansi.stripCodes(narrow).contains("34m") == false)
+
+        let tight = list.render(width: 8)[0]
+        #expect(Ansi.stripCodes(tight).filter { $0 == "A" }.count == 3)
+        #expect(tight.contains("\u{001B}[0m"))
+        #expect(Ansi.stripCodes(tight).contains("34m") == false)
+    }
+
+    @Test
+    func `prefix footer and empty state fit narrow panes`() {
+        let list = SelectList(items: [
+            SelectItem(value: "first", label: "日本語", description: String(repeating: "漢", count: 60)),
+            SelectItem(value: "second", label: "Second"),
+        ], maxVisible: 1)
+        for width in [0, 1, 2, 3, 8, 41, 80] {
+            #expect(list.render(width: width).allSatisfy { VisibleWidth.measure($0) <= width })
+        }
+        list.setFilter("missing")
+        for width in [0, 1, 8] {
+            #expect(list.render(width: width).allSatisfy { VisibleWidth.measure($0) <= width })
+        }
+    }
+
+    @Test
     func `description alignment consistent between selected and unselected`() {
         let items = [
             SelectItem(value: "a", label: "Alpha", description: "first item"),

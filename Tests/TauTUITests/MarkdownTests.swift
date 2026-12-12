@@ -4,6 +4,28 @@ import Testing
 @Suite("Markdown component")
 struct MarkdownTests {
     @Test
+    func `nested blockquotes stay within the terminal width`() {
+        let cases = [(width: 80, depth: 40), (width: 40, depth: 20), (width: 20, depth: 10)]
+        for sample in cases {
+            let source = String(repeating: "> ", count: sample.depth) + "x"
+            let lines = MarkdownComponent(text: source).render(width: sample.width)
+            #expect(TUI.firstRenderWidthViolation(in: lines, width: sample.width) == nil)
+            #expect(lines.allSatisfy { VisibleWidth.measure($0) <= sample.width })
+        }
+
+        let shallow = MarkdownComponent(text: "> hello", padding: .init(horizontal: 0, vertical: 0))
+        let plain = shallow.render(width: 40).map { Ansi.stripCodes($0) }
+        #expect(plain.contains { $0.contains("│") && $0.contains("hello") })
+
+        let narrow = MarkdownComponent(text: "> x", padding: .init(horizontal: 0, vertical: 0)).render(width: 2)
+        let border = narrow.first { $0.contains("\u{001B}[90m") } ?? ""
+        #expect(border.contains("\u{001B}[90m"))
+        #expect(border.contains("│"))
+        #expect(VisibleWidth.measure(border) <= 2)
+        #expect(!border.contains("\u{001B}[90\u{001B}"))
+    }
+
+    @Test
     func `nested lists`() {
         let source = """
         - Item 1
@@ -145,6 +167,23 @@ struct MarkdownTests {
     }
 
     @Test
+    func `shrunk table columns stay inside the terminal width`() {
+        let huge = String(repeating: "H", count: 1000)
+        let source = """
+        | A | B | C | D |
+        | --- | --- | --- | --- |
+        | 1 | 2 | 3 | \(huge) |
+        """
+        let width = 80
+        let component = MarkdownComponent(text: source, padding: .init(horizontal: 1, vertical: 0))
+        let plain = component.render(width: width).map { Ansi.stripCodes($0) }
+        #expect(!plain.isEmpty)
+        for line in plain {
+            #expect(VisibleWidth.measure(line) <= width)
+        }
+    }
+
+    @Test
     func `extremely narrow table does not crash`() {
         let source = """
         | A | B | C |
@@ -157,6 +196,19 @@ struct MarkdownTests {
         #expect(!plain.isEmpty)
         for line in plain {
             #expect(VisibleWidth.measure(line) <= width)
+        }
+    }
+}
+
+extension MarkdownTests {
+    @Test
+    func `narrow quotes preserve their text`() {
+        for width in [1, 2, 3, 20] {
+            let source = String(repeating: "> ", count: 10) + "x"
+            let lines = MarkdownComponent(text: source, padding: .init(horizontal: 0, vertical: 0))
+                .render(width: width).map { Ansi.stripCodes($0) }
+            #expect(lines.contains { $0.contains("x") })
+            #expect(lines.allSatisfy { VisibleWidth.measure($0) <= width })
         }
     }
 }
