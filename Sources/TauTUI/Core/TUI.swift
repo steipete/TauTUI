@@ -18,7 +18,6 @@ public final class TUI: Container {
     private let terminal: Terminal
     private let scheduleRender: (@MainActor @Sendable @escaping () -> Void) -> Void
     private var focusedComponent: Component?
-    private var theme: ThemePalette = .default
 
     private var previousLines: [String] = []
     private var previousWidth: Int = 0
@@ -73,8 +72,7 @@ public final class TUI: Container {
     }
 
     @MainActor override public func apply(theme: ThemePalette) {
-        self.theme = theme
-        self.children.forEach { $0.apply(theme: theme) }
+        super.apply(theme: theme)
         self.invalidate()
         self.requestRender()
     }
@@ -131,38 +129,24 @@ public final class TUI: Container {
         let height = self.terminal.rows
         let newLines = render(width: width)
 
-        guard !newLines.isEmpty else {
+        if newLines.isEmpty {
             if !self.previousLines.isEmpty {
                 self.writePartialRender(lines: [""], from: 0, width: width)
             }
-            self.recordRenderState(lines: [], width: width, height: height)
-            return
-        }
-
-        if self.previousLines.isEmpty {
+        } else if self.previousLines.isEmpty {
             self.writeFullRender(newLines, width: width)
-            self.recordRenderState(lines: newLines, width: width, height: height)
-            return
-        }
-
-        if self.previousWidth != width || self.previousHeight != height {
+        } else if self.previousWidth != width || self.previousHeight != height {
             self.writeFullRender(newLines, width: width, clear: true)
-            self.recordRenderState(lines: newLines, width: width, height: height)
+        } else if let firstChanged = self.firstChangedLine(old: self.previousLines, new: newLines) {
+            let viewportTop = self.cursorRow - height + 1
+            if firstChanged < viewportTop {
+                self.writeFullRender(newLines, width: width, clear: true)
+            } else {
+                self.writePartialRender(lines: newLines, from: firstChanged, width: width)
+            }
+        } else {
             return
         }
-
-        guard let firstChangedLine = self.firstChangedLine(old: self.previousLines, new: newLines) else {
-            return // no changes
-        }
-
-        let viewportTop = self.cursorRow - height + 1
-        if firstChangedLine < viewportTop {
-            self.writeFullRender(newLines, width: width, clear: true)
-            self.recordRenderState(lines: newLines, width: width, height: height)
-            return
-        }
-
-        self.writePartialRender(lines: newLines, from: firstChangedLine, width: width)
         self.recordRenderState(lines: newLines, width: width, height: height)
     }
 

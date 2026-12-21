@@ -1,5 +1,4 @@
 // swift-tools-version: 6.2
-// The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
 
@@ -31,16 +30,6 @@ let package = Package(
                 .product(name: "Markdown", package: "swift-markdown"),
                 .product(name: "SystemPackage", package: "swift-system"),
                 .product(name: "DisplayWidth", package: "swift-displaywidth"),
-            ],
-            swiftSettings: [
-                .unsafeFlags(["-strict-concurrency=complete"], .when(platforms: [.macOS, .linux])),
-            ]),
-        .target(
-            name: "TauTUIInternal",
-            dependencies: ["TauTUI"],
-            path: "Sources/TauTUIInternal",
-            swiftSettings: [
-                .unsafeFlags(["-strict-concurrency=complete"], .when(platforms: [.macOS, .linux])),
             ]),
         .executableTarget(
             name: "ChatDemo",
@@ -62,7 +51,7 @@ let package = Package(
             ]),
         .testTarget(
             name: "TauTUITests",
-            dependencies: ["TauTUI", "TauTUIInternal"],
+            dependencies: ["TauTUI"],
             path: "Tests/TauTUITests"),
         .testTarget(
             name: "TauTUIExternalClientTests",

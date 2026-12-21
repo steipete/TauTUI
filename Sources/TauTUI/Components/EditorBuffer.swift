@@ -33,9 +33,8 @@ public struct EditorBuffer: Sendable {
     public mutating func insertCharacter(_ character: String) {
         var line = self.lines[self.cursorLine]
         let index = line.index(line.startIndex, offsetBy: self.cursorCol)
-        line.insert(contentsOf: character, at: index)
+        self.cursorCol = line.insertText(character, at: index)
         self.lines[self.cursorLine] = line
-        self.cursorCol += character.count
     }
 
     public mutating func insertNewLine() {
@@ -81,20 +80,13 @@ public struct EditorBuffer: Sendable {
     public mutating func deleteWordForward(isBoundary: (Character) -> Bool) {
         var line = self.lines[self.cursorLine]
         guard self.cursorCol < line.count else {
-            if self.cursorLine < self.lines.count - 1 {
-                line += self.lines.remove(at: self.cursorLine + 1)
-                self.lines[self.cursorLine] = line
-            }
+            self.deleteForward()
             return
         }
-
-        let oldCursorCol = self.cursorCol
-        var tmp = self
-        tmp.moveByWord(1, isBoundary: isBoundary)
-        let deleteTo = tmp.cursorLine == self.cursorLine ? tmp.cursorCol : line.count
-
-        let start = line.index(line.startIndex, offsetBy: oldCursorCol)
-        let end = line.index(line.startIndex, offsetBy: min(deleteTo, line.count))
+        let deleteTo = WordNavigation.destination(
+            in: line, from: self.cursorCol, direction: .forward, isBoundary: isBoundary)
+        let start = line.index(line.startIndex, offsetBy: self.cursorCol)
+        let end = line.index(line.startIndex, offsetBy: deleteTo)
         line.removeSubrange(start..<end)
         self.lines[self.cursorLine] = line
     }
@@ -128,11 +120,8 @@ public struct EditorBuffer: Sendable {
         }
 
         let oldCursorCol = self.cursorCol
-        var tmp = self
-        tmp.moveByWord(-1, isBoundary: isBoundary)
-        let deleteFrom = tmp.cursorLine == self.cursorLine ? tmp.cursorCol : 0
-        self.cursorCol = oldCursorCol
-
+        let deleteFrom = WordNavigation.destination(
+            in: line, from: oldCursorCol, direction: .backward, isBoundary: isBoundary)
         let start = line.index(line.startIndex, offsetBy: deleteFrom)
         let end = line.index(line.startIndex, offsetBy: oldCursorCol)
         line.removeSubrange(start..<end)
@@ -175,5 +164,15 @@ public struct EditorBuffer: Sendable {
             from: self.cursorCol,
             direction: navigationDirection,
             isBoundary: isBoundary)
+    }
+}
+
+extension String {
+    /// Swift can merge the inserted scalars with the graphemes on either side.
+    mutating func insertText(_ text: String, at index: Index) -> Int {
+        let endOffset = self.utf8.distance(from: self.startIndex, to: index) + text.utf8.count
+        self.insert(contentsOf: text, at: index)
+        let end = self.utf8.index(self.startIndex, offsetBy: endOffset)
+        return self[..<end].count
     }
 }

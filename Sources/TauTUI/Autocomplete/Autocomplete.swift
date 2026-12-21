@@ -95,22 +95,13 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
 
     public func getSuggestions(lines: [String], cursorLine: Int, cursorCol: Int) -> AutocompleteSuggestion? {
         guard lines.indices.contains(cursorLine) else { return nil }
-        let currentLine = lines[cursorLine]
-        let prefixIndex = currentLine.index(currentLine.startIndex, offsetBy: min(cursorCol, currentLine.count))
-        let textBeforeCursor = String(currentLine[..<prefixIndex])
+        let textBeforeCursor = String(lines[cursorLine].prefix(max(0, cursorCol)))
 
         if textBeforeCursor.hasPrefix("/") {
             return self.slashCommandSuggestions(textBeforeCursor: textBeforeCursor)
         }
 
-        if let context = extractPathPrefix(from: textBeforeCursor, force: false) {
-            let items = self.fileSuggestions(for: context)
-            if !items.isEmpty {
-                return AutocompleteSuggestion(items: items, prefix: context.token)
-            }
-        }
-
-        return nil
+        return self.suggestFiles(in: textBeforeCursor, force: false)
     }
 
     public func applyCompletion(
@@ -139,10 +130,12 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
         cursorCol: Int) -> AutocompleteSuggestion?
     {
         guard lines.indices.contains(cursorLine) else { return nil }
-        let currentLine = lines[cursorLine]
-        let prefixIndex = currentLine.index(currentLine.startIndex, offsetBy: min(cursorCol, currentLine.count))
-        let textBeforeCursor = String(currentLine[..<prefixIndex])
-        guard let context = self.extractPathPrefix(from: textBeforeCursor, force: true) else { return nil }
+        let textBeforeCursor = String(lines[cursorLine].prefix(max(0, cursorCol)))
+        return self.suggestFiles(in: textBeforeCursor, force: true)
+    }
+
+    private func suggestFiles(in text: String, force: Bool) -> AutocompleteSuggestion? {
+        guard let context = self.extractPathPrefix(from: text, force: force) else { return nil }
         let items = self.fileSuggestions(for: context)
         guard !items.isEmpty else { return nil }
         return AutocompleteSuggestion(items: items, prefix: context.token)
@@ -154,9 +147,7 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
         cursorCol: Int) -> Bool
     {
         guard lines.indices.contains(cursorLine) else { return true }
-        let currentLine = lines[cursorLine]
-        let prefixIndex = currentLine.index(currentLine.startIndex, offsetBy: min(cursorCol, currentLine.count))
-        let textBeforeCursor = String(currentLine[..<prefixIndex])
+        let textBeforeCursor = String(lines[cursorLine].prefix(max(0, cursorCol)))
         if textBeforeCursor.hasPrefix("/"), !textBeforeCursor.contains(" ") {
             return false
         }
@@ -197,7 +188,6 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
     private struct PathContext {
         let token: String
         let isAttachment: Bool
-        let forced: Bool
     }
 
     private func extractPathPrefix(from text: String, force: Bool) -> PathContext? {
@@ -206,7 +196,7 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
            let match = attachmentRegex.firstMatch(in: text, options: [], range: fullRange),
            let range = Range(match.range, in: text)
         {
-            return PathContext(token: String(text[range]), isAttachment: true, forced: force)
+            return PathContext(token: String(text[range]), isAttachment: true)
         }
 
         if let pathRegex,
@@ -214,24 +204,15 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
            let captureRange = Range(match.range(at: 1), in: text)
         {
             let token = String(text[captureRange])
-            if token.isEmpty, !force {
-                return nil
-            }
-            if token.contains("/") || token.hasPrefix(".") || token.hasPrefix("~") {
-                return PathContext(token: token, isAttachment: false, forced: force)
-            }
-            if force {
-                return PathContext(token: token, isAttachment: false, forced: force)
-            }
-            return nil
+            guard force || token.contains("/") || token.hasPrefix(".") || token.hasPrefix("~") else { return nil }
+            return PathContext(token: token, isAttachment: false)
         }
 
-        return force ? PathContext(token: "", isAttachment: false, forced: true) : nil
+        return force ? PathContext(token: "", isAttachment: false) : nil
     }
 
     private func fileSuggestions(for context: PathContext) -> [AutocompleteItem] {
-        let baseToken = context.isAttachment ? String(context.token.dropFirst()) : context.token
-        let typedToken = baseToken
+        let typedToken = context.isAttachment ? String(context.token.dropFirst()) : context.token
         let resolved = self.resolvePath(typedToken)
         let directoryURL: URL
         let searchPrefix: String
@@ -254,8 +235,7 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
             var items: [AutocompleteItem] = []
             for url in contents {
                 let name = url.lastPathComponent
-                let shouldBypassPrefix = context.forced && searchPrefix.isEmpty
-                if !shouldBypassPrefix, !name.lowercased().hasPrefix(searchPrefix.lowercased()) {
+                if !searchPrefix.isEmpty, !name.lowercased().hasPrefix(searchPrefix.lowercased()) {
                     continue
                 }
                 let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
@@ -271,13 +251,14 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
                 let description = isDirectory ? "directory" : "file"
                 items.append(AutocompleteItem(value: valuePath, label: label, description: description))
             }
-            return items.sorted { lhs, rhs in
+            items.sort { lhs, rhs in
                 switch (lhs.description == "directory", rhs.description == "directory") {
                 case (true, false): true
                 case (false, true): false
                 default: lhs.label.localizedCaseInsensitiveCompare(rhs.label) == .orderedAscending
                 }
-            }.prefix(10).map(\.self)
+            }
+            return Array(items.prefix(10))
         } catch {
             return []
         }

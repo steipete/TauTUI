@@ -25,7 +25,7 @@ enum Ansi {
         return text.replacingOccurrences(of: "\t", with: replacement)
     }
 
-    private static func stripOscAndKitty(from text: String) -> String {
+    static func stripOscAndKitty(from text: String) -> String {
         guard text.contains("\u{001B}") else { return text }
 
         var result = ""
@@ -34,42 +34,27 @@ enum Ansi {
         var index = text.startIndex
         while index < text.endIndex {
             if text[index] == "\u{001B}" {
-                let next = text.index(after: index)
-                if next < text.endIndex {
-                    let introducer = text[next]
-
-                    // Kitty graphics protocol: ESC _ G ... ESC \
-                    if introducer == "_" {
-                        let gIndex = text.index(after: next)
-                        if gIndex < text.endIndex, text[gIndex] == "G" {
-                            if let end = text.range(of: "\u{001B}\\", range: gIndex..<text.endIndex) {
-                                index = end.upperBound
-                                continue
-                            }
-                            break // drop unterminated sequence
+                let marker = text.index(after: index)
+                let tail = text[marker...]
+                let isOSC = tail.first == "]"
+                if isOSC || tail.hasPrefix("_G") {
+                    // BEL only terminates OSC. Stop at the first valid terminator.
+                    index = text.index(after: marker)
+                    while index < text.endIndex {
+                        let char = text[index]
+                        index = text.index(after: index)
+                        if isOSC, char == "\u{0007}" { break }
+                        if char == "\u{001B}", index < text.endIndex, text[index] == "\\" {
+                            index = text.index(after: index)
+                            break
                         }
                     }
-
-                    // OSC: ESC ] ... (BEL or ST)
-                    if introducer == "]" {
-                        let oscStart = text.index(after: next)
-                        if let bel = text[oscStart...].firstIndex(of: "\u{0007}") {
-                            index = text.index(after: bel)
-                            continue
-                        }
-                        if let st = text.range(of: "\u{001B}\\", range: oscStart..<text.endIndex) {
-                            index = st.upperBound
-                            continue
-                        }
-                        break // drop unterminated OSC
-                    }
+                    continue
                 }
             }
-
             result.append(text[index])
             index = text.index(after: index)
         }
-
         return result
     }
 }

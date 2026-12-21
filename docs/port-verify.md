@@ -24,6 +24,6 @@ Comparison date: November 15, 2025
 - [x] test/key-tester.ts — `Examples/KeyTester/main.swift` is the Swift port of the Node key tester, logging raw hex codes, modifiers, and escape sequences while requesting renders on every event.
 
 ## Tooling & metadata
-- [x] package.json — `Package.swift` defines the library, internal test helper target, ChatDemo executable, and pulls in `swift-markdown`, `swift-system`, and `swift-displaywidth`, covering pi’s dependency + distribution metadata.
+- [x] package.json — `Package.swift` defines the library, tests and executable examples, and pulls in `swift-markdown`, `swift-system`, and `swift-displaywidth`, covering pi’s dependency + distribution metadata.
 - [x] tsconfig.build.json — Swift Package Manager handles build settings, so there’s no direct analogue; the package manifest already defines targets/sources to compile, satisfying the intent of `tsconfig`.
 - [x] README.md — Updated to describe the completed runtime, enumerate features, and point to the ChatDemo + KeyTester examples (instead of the old WIP notice).

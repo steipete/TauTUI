@@ -1,4 +1,4 @@
-# TauTUI 🖥️ - Swift-native TUI that won’t tear.
+# TauTUI
 
 <p align="center">
   <img src="tautui-logo.png" alt="TauTUI logo" width="640">
@@ -50,6 +50,7 @@ let package = Package(
 ```
 
 ```swift
+import Foundation
 import TauTUI
 
 @main
@@ -90,12 +91,14 @@ tui.stop()
 
 ### Component
 
-Every component conforms to:
+Only `render(width:)` is required. The protocol supplies default implementations for the other methods.
 
 ```swift
 public protocol Component: AnyObject {
     func render(width: Int) -> [String]
     func handle(input: TerminalInput)
+    func invalidate()
+    @MainActor func apply(theme: ThemePalette)
 }
 ```
 
@@ -116,7 +119,7 @@ Word-wrapped text with optional RGB background and padding, cached per width.
 
 ```swift
 let md = MarkdownComponent(
-    text: "# Heading", 
+    text: "# Heading",
     padding: .init(horizontal: 1, vertical: 1),
     theme: .default,
     defaultTextStyle: .init(
@@ -147,7 +150,7 @@ editor.onSubmit = { print("Submitted", $0) }
 editor.setAutocompleteProvider(CombinedAutocompleteProvider(commands: [DemoCommand()]))
 ```
 
-Key bindings include Enter for submit, Shift/Ctrl/Alt+Enter for newlines (Alt is the most reliable across terminals), Ctrl+K/U/W/A/E, Option word motion, Tab for autocomplete, Escape to cancel, etc.
+Key bindings include Enter for submit, Shift/Option/Meta+Enter for newlines (Alt is the most reliable across terminals), Ctrl+K/U/W/A/E, Option word motion, Tab for autocomplete, Escape to cancel, etc.
 
 ### SelectList
 
@@ -207,7 +210,7 @@ struct DemoCommand: SlashCommand {
 ```
 
 Features:
-- Type `/` for commands; Tab auto-completes.
+- Type `/` for commands; Tab accepts the selected suggestion.
 - Tab also forces file completion (`./`, `~/`, `../`, relative paths).
 - `@` prefix restricts suggestions to attachable files (text + common images).
 - Provider exposes `forceFileSuggestions` / `shouldTriggerFileCompletion` so components can request hints explicitly.
@@ -218,9 +221,11 @@ TauTUI mirrors pi-tui’s renderer:
 
 1. **First render** – emit all lines inside `CSI ?2026 h ... l` with no clears.
 2. **Resize / change above viewport** – `CSI 3J`, `CSI 2J`, full redraw.
-3. **Diff** – compute first/last changed lines, move cursor, clear to end, rewrite modified lines only.
+3. **Diff** – move to the first changed line, redraw the remaining lines and clear any surplus rows.
 
 `VisibleWidth.measure` strips ANSI and normalizes tabs (3 spaces) so layout matches the TypeScript implementation. Select and settings lists, image fallback text, nested blockquotes, and table columns stay within the requested render width. Leading whitespace wraps to the content width; oversized separators after visible text are discarded without inserting blank rows.
+
+At narrow widths, components reduce padding or clip content to fit the remaining columns. `Input` and `Editor` track cursor positions by grapheme, including when a combining mark arrives in a separate event.
 
 ## Terminal Interface
 
@@ -244,8 +249,11 @@ public protocol Terminal: AnyObject {
 - `VirtualTerminal` records writes for tests, tracks viewport/scrollback, and exposes helper methods (`flush()`, `getViewport()`, `getScrollBuffer()`, `getCursorPosition()`).
 - Oversized Kitty key codepoints are reported as unknown keys, so malformed input does not terminate the terminal session.
 
+Virtual terminal cursors count display columns. OSC sequences end at the first BEL or ST, so links retain their labels even when the opening and closing sequences use different terminators.
+
 ## Examples
 
+- [TTYSampler](docs/ttysampler.md) replays JSON input on a virtual terminal.
 - `swift run ChatDemo` – Swift rewrite of `test/chat-simple.ts`: Markdown chat messages, autocomplete for `/clear` + `/delete`, loader spinner.
 - `swift run KeyTester` – Swift version of `test/key-tester.ts`: logs raw hex/codes for every key and paste event.
 
@@ -253,7 +261,7 @@ public protocol Terminal: AnyObject {
 
 macOS CI and release verification use the default Xcode 27 toolchain on the Apple silicon `xcode-27` runner, retaining the macOS 13 deployment target. Linux CI covers Swift 6.2 and 6.3.3, including the package's minimum supported toolchain.
 
-On macOS, install the same checksum-verified linters as CI (SwiftFormat 0.64.3 and SwiftLint 0.65.1):
+On macOS, install the same checksum-verified linters as CI (SwiftFormat 0.64.8 and SwiftLint 0.65.1):
 
 ```bash
 bash scripts/install-linters.sh
@@ -270,7 +278,7 @@ swift run ChatDemo
 swift run KeyTester
 ```
 
-TauTUI stays aligned with pi-tui—bug fixes or new components in the TypeScript project are mirrored here using Swift conventions. Contributions are welcome; see `docs/spec.md` for the tracking plan.
+See the [runtime specification](docs/spec.md) and [upstream sync log](docs/pitui-sync.md) for implementation details and differences from pi-tui.
 
 ## Credits
 

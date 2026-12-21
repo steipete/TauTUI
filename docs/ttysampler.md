@@ -5,7 +5,7 @@ A small harness to replay scripted terminal events against TauTUI for debugging 
 ## What it is
 - **TTY script format:** JSON (or any Decodable payload) describing a viewport size and an ordered list of events (key, paste, raw escape, resize, sleep).
 - **Replayer API:** `replayTTY(script:buildTUI:)` (in `Sources/TauTUI/Utilities/TTYReplayer.swift`) runs a script against a `VirtualTerminal`, builds a TUI via your closure, and returns a `TTYReplayResult` containing the final snapshot lines and the raw output log (ANSI included).
-- **CLI sampler:** `TTYSampler` executable target (`Examples/TTYSampler`). It loads a script, spins up a simple editor-based TUI (scenario `editor`), replays events, and prints the rendered snapshot (or writes to a file).
+- **CLI sampler:** `TTYSampler` executable target (`Examples/TTYSampler`). It loads a script and prints or saves the final snapshot. The default scenario is `editor`.
 
 ## Script schema (JSON)
 ```jsonc
@@ -33,68 +33,35 @@ Supported event types:
 - `theme`: swap the global `ThemePalette` (`data` is `"dark"` or `"light"`).
 
 ## CLI usage
+
+Run the bundled scripts from the package root.
+
 ```bash
-# Run with sample script
 swift run TTYSampler --script Examples/TTYSampler/sample.json
-
-# Save snapshot to file
-swift run TTYSampler --script /path/to/script.json --output /tmp/snapshot.txt
-
-# Explicit scenario
-swift run TTYSampler --script script.json --scenario editor
-swift run TTYSampler --script script.json --scenario select
-swift run TTYSampler --script script.json --scenario markdown
+swift run TTYSampler --script Examples/TTYSampler/select.json --scenario select
+swift run TTYSampler --script Examples/TTYSampler/markdown.json --scenario markdown
+swift run TTYSampler --script Examples/TTYSampler/markdown-table.json --scenario markdownTable
 ```
 
-Output: snapshot lines printed (or saved) representing the final rendered state after replay. ANSI is preserved; pipe through `ansi2txt` if you want plain text.
+Use `--output snapshot.txt` to save the result with ANSI styling. The `select`, `markdown` and `markdownTable` fixtures have golden snapshots in `Tests/Fixtures/TTY`.
 
-Scenarios:
-- `editor` – single `Editor` focused; great for typing/paste scripts and resize stress.
-- `select` – a `SelectList` with a few items to test navigation, theming, and resize padding.
-- `markdown` – renders a short Markdown block so you can flip themes and widths to inspect ANSI wrapping.
+## Replaying a script
 
-Bundled scripts (used by `swift run TTYSampler --script Examples/TTYSampler/<file>`):
-- `sample.json` – editor typing + paste, resize, and dark theme toggle.
-- `select.json` – SelectList navigation with resize + theme flip.
-- `markdown.json` – Markdown block with theme flip then tight width to exercise wrapping.
-- `markdown-table.json` – Markdown table with wide-cell wrapping and emoji.
+Decode the JSON with `JSONDecoder`. The virtual terminal records scrollback, including the pending line. The replay calls `renderNow()` after each event and honors scripted delays.
 
-Golden snapshots: the rendered output of `select`, `markdown`, and `markdown-table` lives in `Tests/Fixtures/TTY/*.snapshot` and is asserted in `TTYReplayerTests` to catch regressions.
-
-## API usage in tests
 ```swift
+import Foundation
 import TauTUI
 
-let script = TTYScript(
-    columns: 40,
-    rows: 10,
-    events: [
-        .init(type: .key, data: "H", modifiers: nil, columns: nil, rows: nil, ms: nil),
-        .init(type: .key, data: "i", modifiers: nil, columns: nil, rows: nil, ms: nil),
-        .init(type: .key, data: "enter", modifiers: nil, columns: nil, rows: nil, ms: nil),
-        .init(type: .paste, data: "there", modifiers: nil, columns: nil, rows: nil, ms: nil)
-    ])
-
-let result = try await MainActor.run {
-    try replayTTY(script: script) { vt in
-        let tui = TUI(terminal: vt)
+@MainActor
+func replay(_ data: Data) throws -> TTYReplayResult {
+    let script = try JSONDecoder().decode(TTYScript.self, from: data)
+    return try replayTTY(script: script) { terminal in
+        let tui = TUI(terminal: terminal)
         let editor = Editor()
         tui.addChild(editor)
         tui.setFocus(editor)
         return tui
     }
 }
-
-// Assert on result.snapshot (rendered lines) or result.outputLog (raw ANSI)
 ```
-
-## Notes
-- `replayTTY` drives rendering synchronously via `renderNow()` to make tests deterministic; it still honors `sleep` events for basic timing gaps.
-- `TTYReplayResult.snapshot` is scrollback-aware; `VirtualTerminal.snapshotLines()` includes pending line content.
-- The CLI currently has one scenario (`editor`); add more by branching on `Scenario` in `Examples/TTYSampler/main.swift`.
-- `Examples/TTYSampler/sample.json` is bundled with the executable target for quick smoke runs.
-
-## Ideas / next steps
-- Optional HTML export (ansi-to-html) for visual diffs.
-- Script generator to capture real sessions and replay them.
-- Add golden snapshots for the sampler scenarios to aid visual diffing in CI.

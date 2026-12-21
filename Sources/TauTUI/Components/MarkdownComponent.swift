@@ -137,28 +137,10 @@ public final class MarkdownComponent: Component {
         if let cachedWidth, cachedWidth == width, let cachedLines { return cachedLines }
         guard width > 0 else { self.cache(width: width, lines: []); return [] }
 
-        let contentWidth = max(1, width - self.padding.horizontal * 2)
-        let renderer = Renderer(maxWidth: contentWidth, theme: self.theme)
-        let document = Document(parsing: text)
-        document.children.forEach { renderer.visit($0) }
-
-        let leftPad = String(repeating: " ", count: padding.horizontal)
-        let emptyLine = String(repeating: " ", count: width)
-        var result: [String] = []
-
-        for _ in 0..<self.padding.vertical {
-            result.append(self.applyColors(to: emptyLine))
-        }
-        for line in renderer.lines {
-            let visible = VisibleWidth.measure(line)
-            let right = max(0, width - self.padding.horizontal - visible)
-            let padded = leftPad + line + String(repeating: " ", count: right)
-            result.append(self.applyColors(to: padded))
-        }
-        for _ in 0..<self.padding.vertical {
-            result.append(self.applyColors(to: emptyLine))
-        }
-
+        let layout = PaddedLines(width: width, horizontal: self.padding.horizontal, vertical: self.padding.vertical)
+        let renderer = Renderer(maxWidth: layout.contentWidth, theme: self.theme)
+        Document(parsing: self.text).children.forEach { renderer.visit($0) }
+        let result = layout.render(renderer.lines, style: self.applyColors)
         self.cache(width: width, lines: result)
         return result
     }
@@ -209,7 +191,6 @@ public final class MarkdownComponent: Component {
 
     @MainActor public func apply(theme: ThemePalette) {
         self.theme = theme.markdown
-        self.invalidateCache()
     }
 }
 
@@ -242,8 +223,8 @@ private final class Renderer {
             self.renderBlockQuote(blockQuote)
         case let code as CodeBlock:
             self.renderCodeBlock(code)
-        case let thematic as ThematicBreak:
-            self.renderThematicBreak(thematic)
+        case is ThematicBreak:
+            self.renderThematicBreak()
         case let table as Table:
             self.renderTable(table)
         case let html as HTMLBlock:
@@ -326,7 +307,7 @@ private final class Renderer {
         self.lines.append("")
     }
 
-    private func renderThematicBreak(_ breakNode: ThematicBreak) {
+    private func renderThematicBreak() {
         let width = min(maxWidth, 80)
         self.lines.append(self.theme.hr(String(repeating: "─", count: width)))
         self.lines.append("")
@@ -348,22 +329,16 @@ private final class Renderer {
             return
         }
 
-        func wrapCellText(_ text: String, maxWidth: Int) -> [String] {
-            AnsiWrapping.wrapText(text, width: max(1, maxWidth))
+        let header = headCells.map { self.renderInline($0.inlineChildren) }
+        let rows: [[String]] = table.body.rows.map { row in
+            row.cells.map { self.renderInline($0.inlineChildren) }
         }
-
-        var naturalWidths = Array(repeating: 0, count: numCols)
-
-        func measure(cells: [Table.Cell]) {
-            for (index, cell) in cells.enumerated() where index < numCols {
-                let text = self.renderInline(cell.inlineChildren)
+        var naturalWidths = header.map { VisibleWidth.measure($0) }
+        for row in rows {
+            for (index, text) in row.enumerated() where index < numCols {
                 naturalWidths[index] = max(naturalWidths[index], VisibleWidth.measure(text))
             }
         }
-
-        measure(cells: headCells)
-        table.body.rows.forEach { measure(cells: Array($0.cells)) }
-
         let totalNaturalWidth = naturalWidths.reduce(0, +) + borderOverhead
         let columnWidths: [Int]
 
@@ -404,106 +379,51 @@ private final class Renderer {
             return left + "─" + cells.joined(separator: "─" + mid + "─") + "─" + right
         }
 
-        self.lines.append(horizontal("┌", "┬", "┐"))
-
-        let headerCellLines: [[String]] = headCells.enumerated().map { i, cell in
-            let text = self.renderInline(cell.inlineChildren)
-            return wrapCellText(text, maxWidth: columnWidths[i])
-        }
-        let headerLineCount = headerCellLines.map(\.count).max() ?? 1
-
-        for lineIndex in 0..<headerLineCount {
-            let parts: [String] = headerCellLines.enumerated().map { col, lines in
-                let text = lineIndex < lines.count ? lines[lineIndex] : ""
-                let vis = VisibleWidth.measure(text)
-                let padding = max(0, columnWidths[col] - vis)
-                let alignment: Table.ColumnAlignment = if col < alignments.count {
-                    alignments[col] ?? .left
-                } else {
-                    .left
-                }
-
-                let (leftPad, rightPad): (Int, Int)
-                switch alignment {
-                case .center:
-                    leftPad = padding / 2
-                    rightPad = padding - leftPad
-                case .right:
-                    leftPad = padding
-                    rightPad = 0
-                default:
-                    leftPad = 0
-                    rightPad = padding
-                }
-
-                let padded = String(repeating: " ", count: leftPad) + text + String(repeating: " ", count: rightPad)
-                return self.theme.bold(padded)
-            }
-            self.lines.append("│ " + parts.joined(separator: " │ ") + " │")
-        }
-
-        self.lines.append(horizontal("├", "┼", "┤"))
-
-        for row in table.body.rows {
-            let cells = Array(row.cells)
-            let rowCellLines: [[String]] = cells.enumerated().map { i, cell in
-                let text = self.renderInline(cell.inlineChildren)
-                return wrapCellText(text, maxWidth: columnWidths[i])
-            }
-            let rowLineCount = rowCellLines.map(\.count).max() ?? 1
-
-            for lineIndex in 0..<rowLineCount {
-                let parts: [String] = rowCellLines.enumerated().map { col, lines in
-                    let text = lineIndex < lines.count ? lines[lineIndex] : ""
-                    let vis = VisibleWidth.measure(text)
-                    let padding = max(0, columnWidths[col] - vis)
-                    let alignment: Table.ColumnAlignment = if col < alignments.count {
-                        alignments[col] ?? .left
-                    } else {
-                        .left
+        func renderRow(_ cells: [String], isHeader: Bool) {
+            let wrapped = zip(cells, columnWidths).map { AnsiWrapping.wrapText($0, width: max(1, $1)) }
+            let height = wrapped.map(\.count).max() ?? 1
+            for line in 0..<height {
+                let parts = wrapped.enumerated().map { column, lines in
+                    let text = line < lines.count ? lines[line] : ""
+                    let padding = max(0, columnWidths[column] - VisibleWidth.measure(text))
+                    let alignment = column < alignments.count ? alignments[column] : nil
+                    let left: Int = switch alignment {
+                    case .center: padding / 2
+                    case .right: padding
+                    default: 0
                     }
-
-                    let (leftPad, rightPad): (Int, Int)
-                    switch alignment {
-                    case .center:
-                        leftPad = padding / 2
-                        rightPad = padding - leftPad
-                    case .right:
-                        leftPad = padding
-                        rightPad = 0
-                    default:
-                        leftPad = 0
-                        rightPad = padding
-                    }
-
-                    return String(repeating: " ", count: leftPad) + text + String(repeating: " ", count: rightPad)
+                    let padded = String(repeating: " ", count: left) + text +
+                        String(repeating: " ", count: padding - left)
+                    return isHeader ? self.theme.bold(padded) : padded
                 }
                 self.lines.append("│ " + parts.joined(separator: " │ ") + " │")
             }
         }
 
+        self.lines.append(horizontal("┌", "┬", "┐"))
+        renderRow(header, isHeader: true)
+        self.lines.append(horizontal("├", "┼", "┤"))
+        for row in rows {
+            renderRow(row, isHeader: false)
+        }
         self.lines.append(horizontal("└", "┴", "┘"))
         self.lines.append("")
     }
 
-    private func renderInline(_ children: LazyMapSequence<MarkupChildren, InlineMarkup>) -> String {
-        self.renderInlineSequence(children)
-    }
-
-    private func renderInlineSequence(_ sequence: some Sequence<InlineMarkup>) -> String {
+    private func renderInline(_ sequence: some Sequence<InlineMarkup>) -> String {
         var result = ""
         for child in sequence {
             switch child {
             case let text as Markdown.Text:
                 result += text.string
             case let strong as Strong:
-                result += self.theme.bold(self.renderInlineSequence(strong.inlineChildren))
+                result += self.theme.bold(self.renderInline(strong.inlineChildren))
             case let emphasis as Emphasis:
-                result += self.theme.italic(self.renderInlineSequence(emphasis.inlineChildren))
+                result += self.theme.italic(self.renderInline(emphasis.inlineChildren))
             case let code as InlineCode:
                 result += self.theme.code(code.code)
             case let link as Link:
-                let label = self.renderInlineSequence(link.inlineChildren)
+                let label = self.renderInline(link.inlineChildren)
                 if let destination = link.destination {
                     result += self.theme.link(label) + self.theme.linkUrl(" (\(destination))")
                 } else {

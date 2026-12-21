@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [0.2.4] - Unreleased
 
+- Keep the insertion point after the remaining text on backspace and after graphemes composed across input events.
+- Fit padded components, input prompts, editor rows and empty settings lists into a single terminal column.
+- Preserve labels between OSC sequences with mixed terminators and measure virtual cursors in display columns.
 - Keep select/settings lists, image fallback text, nested blockquotes, and rounded table columns within the terminal width; wrap leading whitespace without adding blank separator rows, and preserve ANSI styling while truncating. Thanks @SebTardif (#22, #23, #25, #26, #27, #30).
 - Update swift-system to 1.9.1.
 
