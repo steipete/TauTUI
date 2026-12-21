@@ -1,6 +1,5 @@
 import Testing
 @testable import TauTUI
-@testable import TauTUIInternal
 
 @Suite("Renderer snapshots")
 struct RendererSnapshotTests {

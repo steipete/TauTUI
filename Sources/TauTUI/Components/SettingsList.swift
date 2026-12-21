@@ -122,7 +122,7 @@ public final class SettingsList: Component {
 
     private func renderMainList(width: Int) -> [String] {
         if self.items.isEmpty {
-            return [self.theme.hint("  No settings available")]
+            return [TruncatedText.truncate(self.theme.hint("  No settings available"), toWidth: width)]
         }
 
         var lines: [String] = []

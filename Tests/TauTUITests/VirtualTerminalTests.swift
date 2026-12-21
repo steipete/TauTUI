@@ -1,6 +1,5 @@
 import Testing
 @testable import TauTUI
-@testable import TauTUIInternal
 
 @Suite("VirtualTerminal helpers")
 struct VirtualTerminalTests {

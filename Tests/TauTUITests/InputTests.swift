@@ -129,3 +129,24 @@ struct InputTests {
         #expect(VisibleWidth.measure(line) <= 8)
     }
 }
+
+@Test
+func `backspacing at the end keeps the insertion point after the remaining text`() {
+    let input = Input(value: "a界")
+    input.handle(input: .key(.backspace))
+    input.handle(input: .key(.character("b")))
+    #expect(input.value == "ab")
+}
+
+@Test
+func `cursor follows the combined grapheme after separate input events`() {
+    var buffer = EditorBuffer()
+    buffer.insertCharacter("e")
+    buffer.insertCharacter("\u{301}")
+    #expect(buffer.cursorCol == 1)
+    let input = Input(value: "e")
+    input.handle(input: .paste("\u{301}"))
+    input.handle(input: .key(.arrowLeft))
+    input.handle(input: .key(.character("a")))
+    #expect(input.value == "aé")
+}

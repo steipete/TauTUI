@@ -17,29 +17,18 @@ extension Editor {
             cursorCol: self.buffer.cursorCol)
 
         if let suggestion {
-            self.presentAutocomplete(provider: provider, suggestion: suggestion)
+            self.presentAutocomplete(suggestion)
         } else {
             self.cancelAutocomplete()
         }
     }
 
     func updateAutocomplete() {
-        guard let provider = self.autocompleteProvider, self.isAutocompleting else { return }
-
-        let suggestion = provider.getSuggestions(
-            lines: self.buffer.lines,
-            cursorLine: self.buffer.cursorLine,
-            cursorCol: self.buffer.cursorCol)
-
-        if let suggestion {
-            self.presentAutocomplete(provider: provider, suggestion: suggestion)
-        } else {
-            self.cancelAutocomplete()
-        }
+        guard self.autocompleteList != nil else { return }
+        self.triggerAutocomplete(explicit: false)
     }
 
     func cancelAutocomplete() {
-        self.isAutocompleting = false
         self.autocompleteList = nil
         self.autocompletePrefix = ""
     }
@@ -65,12 +54,9 @@ extension Editor {
             item: autocompleteItem,
             prefix: self.autocompletePrefix)
 
-        self.buffer = self.withMutatingBuffer { buf in
-            buf.lines = result.lines
-            buf.cursorLine = result.cursorLine
-            buf.cursorCol = result.cursorCol
-        }
-
+        self.buffer.lines = result.lines
+        self.buffer.cursorLine = result.cursorLine
+        self.buffer.cursorCol = result.cursorCol
         self.cancelAutocomplete()
         self.onChange?(self.getText())
     }
@@ -84,14 +70,10 @@ extension Editor {
         let beforeCursor = String(currentLine[..<cursorIndex])
 
         if beforeCursor.trimmingCharacters(in: .whitespaces).hasPrefix("/") {
-            self.handleSlashCommandCompletion()
+            self.triggerAutocomplete(explicit: true)
         } else {
             self.forceFileAutocomplete()
         }
-    }
-
-    func handleSlashCommandCompletion() {
-        self.triggerAutocomplete(explicit: true)
     }
 
     func forceFileAutocomplete() {
@@ -101,41 +83,18 @@ extension Editor {
             cursorLine: self.buffer.cursorLine,
             cursorCol: self.buffer.cursorCol)
         {
-            self.presentAutocomplete(provider: provider, suggestion: suggestion)
+            self.presentAutocomplete(suggestion)
         } else {
             self.triggerAutocomplete(explicit: true)
         }
     }
 
-    func presentAutocomplete(provider: AutocompleteProvider, suggestion: AutocompleteSuggestion) {
+    private func presentAutocomplete(_ suggestion: AutocompleteSuggestion) {
         self.autocompletePrefix = suggestion.prefix
         self.autocompleteList = SelectList(
             items: suggestion.items
                 .map { SelectItem(value: $0.value, label: $0.label, description: $0.description) },
             maxVisible: 5,
             theme: self.theme.selectList)
-
-        self.autocompleteList?.onSelect = { [weak self] selected in
-            guard let self else { return }
-            let result = provider.applyCompletion(
-                lines: self.buffer.lines,
-                cursorLine: self.buffer.cursorLine,
-                cursorCol: self.buffer.cursorCol,
-                item: AutocompleteItem(
-                    value: selected.value,
-                    label: selected.label,
-                    description: selected.description),
-                prefix: self.autocompletePrefix)
-            self.buffer = self.withMutatingBuffer { buf in
-                buf.lines = result.lines
-                buf.cursorLine = result.cursorLine
-                buf.cursorCol = result.cursorCol
-            }
-            self.cancelAutocomplete()
-            self.onChange?(self.getText())
-        }
-
-        self.autocompleteList?.onCancel = { [weak self] in self?.cancelAutocomplete() }
-        self.isAutocompleting = true
     }
 }

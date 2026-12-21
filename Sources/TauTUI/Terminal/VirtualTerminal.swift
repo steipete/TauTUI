@@ -43,9 +43,8 @@ public final class VirtualTerminal: Terminal {
     }
 
     public func moveBy(lines: Int) {
-        // For completeness we record cursor movement.
         guard lines != 0 else { return }
-        let sequence = lines > 0 ? "\u{001B}[\(lines)B" : "\u{001B}[\(-lines)A"
+        let sequence = lines > 0 ? ANSI.cursorDown(lines) : ANSI.cursorUp(-lines)
         self.outputLog.append(sequence)
     }
 
@@ -62,11 +61,11 @@ public final class VirtualTerminal: Terminal {
     }
 
     public func clearFromCursor() {
-        self.outputLog.append("\u{001B}[J")
+        self.outputLog.append(ANSI.clearToScreenEnd)
     }
 
     public func clearScreen() {
-        self.outputLog.append("\u{001B}[2J\u{001B}[H")
+        self.outputLog.append(ANSI.clearScreen)
     }
 
     public func flush() {}
@@ -77,11 +76,7 @@ public final class VirtualTerminal: Terminal {
     }
 
     public func getViewport() -> [String] {
-        var lines = self.scrollback
-        if !self.pendingLine.isEmpty {
-            lines.append(self.pendingLine)
-        }
-        let tail = lines.suffix(self.rows)
+        let tail = self.getScrollBuffer().suffix(self.rows)
         let paddingNeeded = max(0, self.rows - tail.count)
         return Array(repeating: "", count: paddingNeeded) + tail
     }
@@ -105,10 +100,9 @@ public final class VirtualTerminal: Terminal {
     }
 
     public func getCursorPosition() -> (x: Int, y: Int) {
-        let currentLine = min(self.columns - 1, max(self.pendingLine.count, 0))
+        let column = min(self.columns - 1, VisibleWidth.measure(self.pendingLine))
         let totalLines = self.scrollback.count + (self.pendingLine.isEmpty ? 0 : 1)
-        let y = min(self.rows - 1, max(totalLines - 1, 0))
-        return (max(currentLine, 0), max(y, 0))
+        return (column, min(self.rows - 1, max(totalLines - 1, 0)))
     }
 
     /// Simulate user input for tests.
@@ -125,28 +119,24 @@ public final class VirtualTerminal: Terminal {
 
     /// Current rendered lines including pending line (scrollback wide).
     public func snapshotLines() -> [String] {
-        var lines = self.scrollback
-        if !self.pendingLine.isEmpty {
-            lines.append(self.pendingLine)
-        }
-        return lines
+        self.getScrollBuffer()
     }
 
     private func captureOutput(_ data: String) {
         var normalized = data
         if normalized.contains(ANSI.clearScrollbackAndScreen) {
-            self.resetBuffers()
+            self.clear()
             normalized = normalized.replacingOccurrences(of: ANSI.clearScrollbackAndScreen, with: "")
         }
         if normalized.contains(ANSI.clearScreen) {
-            self.resetBuffers()
+            self.clear()
             normalized = normalized.replacingOccurrences(of: ANSI.clearScreen, with: "")
         }
         normalized = normalized
             .replacingOccurrences(of: ANSI.syncStart, with: "")
             .replacingOccurrences(of: ANSI.syncEnd, with: "")
 
-        normalized = self.stripNonSGRControlSequences(from: normalized)
+        normalized = self.stripNonSGRControlSequences(from: Ansi.stripOscAndKitty(from: normalized))
 
         let withoutCarriage = normalized
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -173,38 +163,11 @@ public final class VirtualTerminal: Terminal {
                 guard next < text.endIndex else { break }
                 let introducer = text[next]
 
-                // Kitty graphics protocol: ESC _ G ... ESC \
-                if introducer == "_" {
-                    let gIndex = text.index(after: next)
-                    if gIndex < text.endIndex, text[gIndex] == "G" {
-                        if let end = text.range(of: "\u{001B}\\", range: gIndex..<text.endIndex) {
-                            index = end.upperBound
-                            continue
-                        }
-                        break
-                    }
-                }
-
-                // OSC sequences: ESC ] ... (BEL or ST)
-                if introducer == "]" {
-                    let oscStart = text.index(after: next)
-                    if let bel = text[oscStart...].firstIndex(of: "\u{0007}") {
-                        index = text.index(after: bel)
-                        continue
-                    }
-                    if let st = text.range(of: "\u{001B}\\", range: oscStart..<text.endIndex) {
-                        index = st.upperBound
-                        continue
-                    }
-                    break
-                }
-
                 // CSI sequences: keep SGR (m), drop others (cursor moves, clears, etc).
                 if introducer == "[" {
                     var current = text.index(after: next)
                     while current < text.endIndex {
-                        let scalar = text[current].unicodeScalars.first!.value
-                        if scalar >= 0x40, scalar <= 0x7E {
+                        if let scalar = text[current].asciiValue, (0x40...0x7E).contains(scalar) {
                             let final = text[current]
                             let end = text.index(after: current)
                             if final == "m" {
@@ -237,10 +200,5 @@ public final class VirtualTerminal: Terminal {
         if self.scrollback.count > self.scrollbackLimit {
             self.scrollback.removeFirst(self.scrollback.count - self.scrollbackLimit)
         }
-    }
-
-    private func resetBuffers() {
-        self.scrollback.removeAll(keepingCapacity: false)
-        self.pendingLine.removeAll(keepingCapacity: false)
     }
 }

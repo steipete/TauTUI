@@ -65,29 +65,9 @@ public final class Text: Component {
             return []
         }
 
-        let contentWidth = max(1, width - self._paddingX * 2)
-        let lines = AnsiWrapping.wrapText(self.text, width: contentWidth)
-
-        let leftPad = String(repeating: " ", count: _paddingX)
-        let emptyLine = String(repeating: " ", count: width)
-        var result: [String] = []
-
-        for _ in 0..<self._paddingY {
-            result.append(self.applyBackground(emptyLine))
-        }
-
-        for line in lines {
-            let visible = VisibleWidth.measure(line)
-            let rightPadding = max(0, width - self._paddingX - visible)
-            let paddedLine = leftPad + line + String(repeating: " ", count: rightPadding)
-
-            result.append(self.applyBackground(paddedLine))
-        }
-
-        for _ in 0..<self._paddingY {
-            result.append(self.applyBackground(emptyLine))
-        }
-
+        let layout = PaddedLines(width: width, horizontal: self.paddingX, vertical: self.paddingY)
+        let lines = AnsiWrapping.wrapText(self.text, width: layout.contentWidth)
+        let result = layout.render(lines) { self.background?.style.apply($0) ?? $0 }
         self.cachedWidth = width
         self.cachedLines = result
         return result
@@ -100,11 +80,6 @@ public final class Text: Component {
 
     public func invalidate() {
         self.invalidateCache()
-    }
-
-    private func applyBackground(_ line: String) -> String {
-        guard let background else { return line }
-        return AnsiWrapping.applyBackgroundToLine(line, width: VisibleWidth.measure(line), background: background.style)
     }
 
     @MainActor public func apply(theme: ThemePalette) {

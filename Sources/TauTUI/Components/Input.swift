@@ -14,13 +14,12 @@ public final class Input: Component {
 
     public func setValue(_ newValue: String) {
         self.value = newValue
-        self.cursor = min(self.cursor, self.value.count)
     }
 
     public func render(width: Int) -> [String] {
         let prompt = "> "
+        guard width > prompt.count else { return [String(prompt.prefix(max(0, width)))] }
         let available = width - prompt.count
-        guard available > 0 else { return [prompt] }
 
         let (visibleText, cursorDisplayIndex) = self.windowedValue(available: available)
         let cursorChar = cursorDisplayIndex < visibleText.count ? visibleText[visibleText.index(
@@ -45,7 +44,7 @@ public final class Input: Component {
         case let .key(key, modifiers):
             self.handleKey(key, modifiers: modifiers)
         case let .paste(text):
-            self.insert(self.cleanedPaste(text))
+            self.insert(PasteSanitizer.sanitize(text, allowsNewlines: false))
         case .raw:
             break
         case .terminalCellSize:
@@ -108,8 +107,8 @@ public final class Input: Component {
     private func backspace() {
         guard self.cursor > 0 else { return }
         let index = self.value.index(self.value.startIndex, offsetBy: self.cursor - 1)
-        self.value.remove(at: index)
         self.cursor -= 1
+        self.value.remove(at: index)
     }
 
     private func deleteForward() {
@@ -134,15 +133,10 @@ public final class Input: Component {
 
     private func deleteWordBackwards() {
         guard self.cursor > 0 else { return }
-        let oldCursor = self.cursor
-        self.moveWordBackwards()
-        let deleteFrom = self.cursor
-        self.cursor = oldCursor
-
-        let start = self.value.index(self.value.startIndex, offsetBy: deleteFrom)
         let end = self.value.index(self.value.startIndex, offsetBy: self.cursor)
+        self.moveWordBackwards()
+        let start = self.value.index(self.value.startIndex, offsetBy: self.cursor)
         self.value.removeSubrange(start..<end)
-        self.cursor = deleteFrom
     }
 
     private func moveWordBackwards() {
@@ -158,12 +152,7 @@ public final class Input: Component {
     private func insert(_ string: String) {
         guard !string.isEmpty else { return }
         let idx = self.value.index(self.value.startIndex, offsetBy: self.cursor)
-        self.value.insert(contentsOf: string, at: idx)
-        self.cursor += string.count
-    }
-
-    private func cleanedPaste(_ text: String) -> String {
-        PasteSanitizer.sanitize(text, allowsNewlines: false)
+        self.cursor = self.value.insertText(string, at: idx)
     }
 
     private func windowedValue(available: Int) -> (String, Int) {

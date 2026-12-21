@@ -29,14 +29,11 @@ public struct CursorPosition: Sendable, Equatable {
 }
 
 public final class Editor: Component {
-    // Pure, Sendable buffer keeps mutations testable and UI-free.
     var buffer = EditorBuffer()
-    var config = TextEditorConfig()
 
     // Autocomplete is optional and pluggable (slash commands + file completion).
     var autocompleteProvider: AutocompleteProvider?
     var autocompleteList: SelectList?
-    var isAutocompleting = false
     var autocompletePrefix = ""
 
     // Large pastes are stored and replaced by markers until submit, mirroring pi-tui.
@@ -57,13 +54,11 @@ public final class Editor: Component {
     public var theme: EditorTheme
 
     public init(config: TextEditorConfig = TextEditorConfig(), theme: EditorTheme = .default) {
-        self.config = config
         self.theme = theme
     }
 
-    public func configure(_ config: TextEditorConfig) {
-        self.config = config
-    }
+    /// TextEditorConfig is part of the public API but currently has no fields.
+    public func configure(_ config: TextEditorConfig) {}
 
     public func setAutocompleteProvider(_ provider: AutocompleteProvider) {
         self.autocompleteProvider = provider
@@ -75,7 +70,7 @@ public final class Editor: Component {
         var result: [String] = [horizontal]
         result.append(contentsOf: self.renderContent(width: width))
         result.append(horizontal)
-        if self.isAutocompleting, let list = autocompleteList {
+        if let list = autocompleteList {
             result.append(contentsOf: list.render(width: width))
         }
         return result
@@ -134,10 +129,8 @@ public final class Editor: Component {
             cursorCol: self.buffer.cursorCol,
             deltaLine: deltaLine)
 
-        self.buffer = self.withMutatingBuffer { buf in
-            buf.cursorLine = moved.line
-            buf.cursorCol = moved.col
-        }
+        self.buffer.cursorLine = moved.line
+        self.buffer.cursorCol = moved.col
     }
 
     private func moveCursorHorizontal(deltaCol: Int) {
@@ -147,10 +140,8 @@ public final class Editor: Component {
             cursorCol: self.buffer.cursorCol,
             deltaCol: deltaCol)
 
-        self.buffer = self.withMutatingBuffer { buf in
-            buf.cursorLine = moved.line
-            buf.cursorCol = moved.col
-        }
+        self.buffer.cursorLine = moved.line
+        self.buffer.cursorCol = moved.col
     }
 
     private func isOnFirstVisualLine() -> Bool {
@@ -178,7 +169,7 @@ public final class Editor: Component {
     }
 
     public func getLines() -> [String] {
-        Array(self.buffer.lines)
+        self.buffer.lines
     }
 
     public func getCursor() -> CursorPosition {
@@ -197,10 +188,10 @@ public final class Editor: Component {
 
     // swiftlint:disable cyclomatic_complexity
     private func handleKey(_ key: TerminalKey, modifiers: KeyModifiers) {
-        if self.isAutocompleting {
+        if let autocompleteList {
             switch key {
             case .arrowUp, .arrowDown:
-                self.autocompleteList?.handle(input: .key(key, modifiers: modifiers))
+                autocompleteList.handle(input: .key(key, modifiers: modifiers))
                 return
             case .enter, .tab:
                 self.applySelectedAutocompleteItem()
@@ -270,10 +261,10 @@ public final class Editor: Component {
             }
             self.updateAutocomplete()
         case .home:
-            self.buffer = self.withMutatingBuffer { buf in buf.moveToLineStart() }
+            self.buffer.moveToLineStart()
             self.updateAutocomplete()
         case .end:
-            self.buffer = self.withMutatingBuffer { buf in buf.moveToLineEnd() }
+            self.buffer.moveToLineEnd()
             self.updateAutocomplete()
         case let .character(char):
             if modifiers.contains(.control) {
@@ -288,10 +279,10 @@ public final class Editor: Component {
                     self.historyIndex = -1
                     self.deleteWordBackwards()
                 case "a":
-                    self.buffer = self.withMutatingBuffer { buf in buf.moveToLineStart() }
+                    self.buffer.moveToLineStart()
                     self.updateAutocomplete()
                 case "e":
-                    self.buffer = self.withMutatingBuffer { buf in buf.moveToLineEnd() }
+                    self.buffer.moveToLineEnd()
                     self.updateAutocomplete()
                 default:
                     self.insertCharacter(String(char))
@@ -308,34 +299,28 @@ public final class Editor: Component {
 
     private func insertCharacter(_ character: String) {
         self.historyIndex = -1
-        self.buffer = self.withMutatingBuffer { buf in buf.insertCharacter(character) }
+        self.buffer.insertCharacter(character)
         self.onChange?(self.getText())
-        if !self.isAutocompleting {
-            self.triggerAutocomplete(explicit: false)
-        } else {
-            self.updateAutocomplete()
-        }
+        self.triggerAutocomplete(explicit: false)
     }
 
     private func insertNewLine() {
-        self.buffer = self.withMutatingBuffer { buf in buf.insertNewLine() }
+        self.buffer.insertNewLine()
         self.textDidChange()
     }
 
     private func backspace() {
-        self.buffer = self.withMutatingBuffer { buf in buf.backspace() }
+        self.buffer.backspace()
         self.textDidChange()
     }
 
     private func deleteForward() {
-        self.buffer = self.withMutatingBuffer { buf in buf.deleteForward() }
+        self.buffer.deleteForward()
         self.textDidChange()
     }
 
     private func deleteWordForward() {
-        self.buffer = self.withMutatingBuffer { buf in
-            buf.deleteWordForward(isBoundary: self.isBoundary)
-        }
+        self.buffer.deleteWordForward(isBoundary: WordNavigation.isBoundary)
         self.textDidChange()
     }
 
@@ -351,32 +336,22 @@ public final class Editor: Component {
     }
 
     private func deleteToStartOfLine() {
-        self.buffer = self.withMutatingBuffer { buf in buf.deleteToStartOfLine() }
+        self.buffer.deleteToStartOfLine()
         self.textDidChange()
     }
 
     private func deleteToEndOfLine() {
-        self.buffer = self.withMutatingBuffer { buf in buf.deleteToEndOfLine() }
+        self.buffer.deleteToEndOfLine()
         self.textDidChange()
     }
 
     private func deleteWordBackwards() {
-        self.buffer = self.withMutatingBuffer { buf in
-            buf.deleteWordBackwards(isBoundary: self.isBoundary)
-        }
+        self.buffer.deleteWordBackwards(isBoundary: WordNavigation.isBoundary)
         self.textDidChange()
     }
 
     private func moveByWord(_ direction: Int) {
-        self.buffer = self.withMutatingBuffer { buf in buf.moveByWord(direction, isBoundary: self.isBoundary) }
-    }
-
-    private func isWordCharacter(_ ch: Character) -> Bool {
-        WordNavigation.isWordCharacter(ch)
-    }
-
-    private func isBoundary(_ ch: Character) -> Bool {
-        WordNavigation.isBoundary(ch)
+        self.buffer.moveByWord(direction, isBoundary: WordNavigation.isBoundary)
     }
 
     private func handlePaste(_ text: String) {
@@ -392,7 +367,7 @@ public final class Editor: Component {
             if self.buffer.cursorCol > 0, self.buffer.cursorCol <= currentLine.count {
                 let beforeIndex = currentLine.index(currentLine.startIndex, offsetBy: self.buffer.cursorCol - 1)
                 let charBeforeCursor = currentLine[beforeIndex]
-                if self.isWordCharacter(charBeforeCursor) {
+                if WordNavigation.isWordCharacter(charBeforeCursor) {
                     sanitized = " " + sanitized
                 }
             }
@@ -407,33 +382,26 @@ public final class Editor: Component {
             } else {
                 "[paste #\(self.pasteCounter) \(sanitized.count) chars]"
             }
-            self.buffer = self.withMutatingBuffer { buf in buf.insertCharacter(marker) }
+            self.buffer.insertCharacter(marker)
             self.textDidChange(refreshAutocomplete: false)
             return
         }
         if lines.count == 1 {
-            self.buffer = self.withMutatingBuffer { buf in buf.insertCharacter(sanitized) }
+            self.buffer.insertCharacter(sanitized)
             self.textDidChange(refreshAutocomplete: false)
             return
         }
         let currentLine = self.buffer.lines[self.buffer.cursorLine]
         let before = currentLine.prefix(self.buffer.cursorCol)
         let after = currentLine.suffix(currentLine.count - self.buffer.cursorCol)
-        self.buffer = self.withMutatingBuffer { buf in
-            buf.lines[buf.cursorLine] = String(before) + String(lines.first ?? "")
-        }
-        var insertionIndex = self.buffer.cursorLine + 1
-        for middle in lines.dropFirst().dropLast() {
-            self.buffer = self.withMutatingBuffer { buf in buf.lines.insert(String(middle), at: insertionIndex) }
-            insertionIndex += 1
-        }
-        if let last = lines.last {
-            self.buffer = self.withMutatingBuffer { buf in
-                buf.lines.insert(String(last) + String(after), at: insertionIndex)
-                buf.cursorLine = insertionIndex
-                buf.cursorCol = String(last).count
-            }
-        }
+        var replacement = lines.map(String.init)
+        let last = replacement.count - 1
+        self.buffer.cursorCol = replacement[last].count
+        replacement[0] = before + replacement[0]
+        replacement[last] += after
+        let index = self.buffer.cursorLine
+        self.buffer.lines.replaceSubrange(index...index, with: replacement)
+        self.buffer.cursorLine += last
         self.textDidChange(refreshAutocomplete: false)
     }
 
@@ -471,17 +439,6 @@ public final class Editor: Component {
     private static func pasteMarkerRegex(id: Int) -> NSRegularExpression? {
         let pattern = "\\[paste #\(id)(?: \\+\\d+ lines| \\d+ chars)?\\]"
         return try? NSRegularExpression(pattern: pattern)
-    }
-
-    /// Helper to mutate the value-type buffer while keeping `Editor` reference semantics.
-    func withMutatingBuffer(_ mutate: (inout EditorBuffer) -> Void) -> EditorBuffer {
-        var copy = self.buffer
-        mutate(&copy)
-        return copy
-    }
-
-    public func invalidate() {
-        // Stateless renderer; nothing cached.
     }
 
     @MainActor public func apply(theme: ThemePalette) {

@@ -28,3 +28,18 @@ struct BoxTests {
         }
     }
 }
+
+@Test
+func `built in components fit a single terminal column`() {
+    let editor = Editor()
+    editor.setText("界")
+    let components: [Component] = [
+        Input(value: "abc"), Text(text: "hello"), TruncatedText(text: "hello"), editor,
+        Box(children: [Text(text: "a", paddingX: 0)]), MarkdownComponent(text: "hello"),
+        SettingsList(items: [], onChange: { _, _ in }, onCancel: {}),
+    ]
+    for component in components {
+        let lines = component.render(width: 1)
+        #expect(lines.allSatisfy { VisibleWidth.measure($0) <= 1 }, "\(type(of: component))")
+    }
+}

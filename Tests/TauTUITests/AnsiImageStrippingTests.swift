@@ -12,3 +12,20 @@ struct AnsiImageStrippingTests {
         #expect(Ansi.stripCodes(input) == "abcdef")
     }
 }
+
+@Test
+func `mixed OSC terminators preserve the link label`() {
+    let link = "\u{1B}]8;;https://example.org\u{1B}\\界x\u{1B}]8;;\u{7}"
+    let terminal = VirtualTerminal()
+    terminal.write(link)
+    #expect(terminal.snapshotLines() == ["界x"])
+    #expect(VisibleWidth.measure(link) == 3)
+    #expect(terminal.getCursorPosition().x == 3)
+}
+
+@Test
+func `virtual cursor counts columns instead of style codes`() {
+    let terminal = VirtualTerminal()
+    terminal.write(AnsiStyling.bold("中x"))
+    #expect(terminal.getCursorPosition().x == 3)
+}

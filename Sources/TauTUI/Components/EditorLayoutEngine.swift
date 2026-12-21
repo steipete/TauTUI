@@ -2,7 +2,6 @@ import Foundation
 
 struct EditorLayoutLine {
     let text: String
-    let hasCursor: Bool
     let cursorPos: Int?
 }
 
@@ -28,7 +27,7 @@ enum EditorLayoutEngine {
 
         if lines.isEmpty || (lines.count == 1 && lines[0].isEmpty) {
             return [
-                EditorLayoutLine(text: "", hasCursor: true, cursorPos: 0),
+                EditorLayoutLine(text: "", cursorPos: 0),
             ]
         }
 
@@ -37,19 +36,6 @@ enum EditorLayoutEngine {
             let line = lines[logicalLineIndex]
             let isCurrentLine = logicalLineIndex == cursorLine
 
-            if VisibleWidth.measure(line) <= contentWidth {
-                if isCurrentLine {
-                    layoutLines.append(
-                        EditorLayoutLine(
-                            text: line,
-                            hasCursor: true,
-                            cursorPos: cursorCol))
-                } else {
-                    layoutLines.append(EditorLayoutLine(text: line, hasCursor: false, cursorPos: nil))
-                }
-                continue
-            }
-
             let chunks = self.chunkLogicalLine(line, width: contentWidth)
             for (chunkIndex, chunk) in chunks.enumerated() {
                 let isLastChunk = chunkIndex == chunks.count - 1
@@ -57,18 +43,11 @@ enum EditorLayoutEngine {
                     && cursorCol >= chunk.startCol
                     && (isLastChunk ? cursorCol <= chunk.endCol : cursorCol < chunk.endCol)
 
-                if hasCursorInChunk {
-                    layoutLines.append(
-                        EditorLayoutLine(
-                            text: chunk.text,
-                            hasCursor: true,
-                            cursorPos: cursorCol - chunk.startCol))
-                } else {
-                    layoutLines.append(EditorLayoutLine(text: chunk.text, hasCursor: false, cursorPos: nil))
-                }
+                layoutLines.append(EditorLayoutLine(
+                    text: chunk.text,
+                    cursorPos: hasCursorInChunk ? cursorCol - chunk.startCol : nil))
             }
         }
-
         return layoutLines
     }
 
@@ -79,10 +58,6 @@ enum EditorLayoutEngine {
         for logicalLineIndex in 0..<lines.count {
             let line = lines[logicalLineIndex]
             let chunks = self.chunkLogicalLine(line, width: width)
-            if chunks.isEmpty {
-                visualLines.append(.init(logicalLine: logicalLineIndex, startCol: 0, length: 0))
-                continue
-            }
             for chunk in chunks {
                 visualLines.append(.init(
                     logicalLine: logicalLineIndex,
@@ -170,13 +145,11 @@ enum EditorLayoutEngine {
                 line += 1
                 col = 0
             }
-        } else {
-            if col > 0 {
-                col -= 1
-            } else if line > 0 {
-                line -= 1
-                col = lines[line].count
-            }
+        } else if col > 0 {
+            col -= 1
+        } else if line > 0 {
+            line -= 1
+            col = lines[line].count
         }
 
         return (line: line, col: col)
@@ -192,9 +165,6 @@ enum EditorLayoutEngine {
 
     private static func chunkLogicalLine(_ line: String, width: Int) -> [Chunk] {
         guard width > 0 else { return [] }
-        if line.isEmpty {
-            return [Chunk(text: "", startCol: 0, endCol: 0)]
-        }
 
         if VisibleWidth.measure(line) <= width {
             return [Chunk(text: line, startCol: 0, endCol: line.count)]
@@ -229,44 +199,23 @@ enum EditorLayoutEngine {
 
     private static func renderLayoutLine(_ layoutLine: EditorLayoutLine, width: Int) -> String {
         var displayText = layoutLine.text
-        var lineVisibleWidth = VisibleWidth.measure(displayText)
-
-        if layoutLine.hasCursor, let cursorPos = layoutLine.cursorPos {
-            let before = displayText.prefixCharacters(cursorPos)
-            let after = displayText.dropCharacters(cursorPos)
-
+        if let cursorPos = layoutLine.cursorPos {
+            let before = displayText.prefix(cursorPos)
+            let after = displayText.dropFirst(cursorPos)
             if let first = after.first {
-                let rest = String(after.dropFirst())
-                let cursor = "\u{001B}[7m\(first)\u{001B}[0m"
-                displayText = before + cursor + rest
-            } else {
-                if lineVisibleWidth < width {
-                    displayText = before + "\u{001B}[7m \u{001B}[0m"
-                    lineVisibleWidth += 1
-                } else {
-                    if let last = before.last {
-                        let beforeWithoutLast = String(before.dropLast())
-                        displayText = beforeWithoutLast + "\u{001B}[7m\(last)\u{001B}[0m"
-                    }
-                }
+                displayText = String(before) + "\u{001B}[7m\(first)\u{001B}[0m" + after.dropFirst()
+            } else if VisibleWidth.measure(displayText) < width {
+                displayText += "\u{001B}[7m \u{001B}[0m"
+            } else if let last = before.last {
+                displayText = before.dropLast() + "\u{001B}[7m\(last)\u{001B}[0m"
             }
         }
 
-        let padding = String(repeating: " ", count: max(0, width - VisibleWidth.measure(displayText)))
-        return displayText + padding
-    }
-}
-
-extension String {
-    fileprivate func prefixCharacters(_ count: Int) -> String {
-        guard count > 0 else { return "" }
-        let idx = self.index(self.startIndex, offsetBy: min(count, self.count))
-        return String(self[..<idx])
-    }
-
-    fileprivate func dropCharacters(_ count: Int) -> String {
-        guard count > 0 else { return self }
-        let idx = self.index(self.startIndex, offsetBy: min(count, self.count))
-        return String(self[idx...])
+        let visible = VisibleWidth.measure(displayText)
+        if visible > width {
+            // A single wide grapheme can exceed the whole viewport.
+            return String(repeating: " ", count: width)
+        }
+        return displayText + String(repeating: " ", count: width - visible)
     }
 }

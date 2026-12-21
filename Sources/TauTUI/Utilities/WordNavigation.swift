@@ -24,56 +24,19 @@ enum WordNavigation {
         let characters = Array(text)
         var index = min(max(cursor, 0), characters.count)
 
-        switch direction {
-        case .forward:
-            while index < characters.count, characters[index].isWhitespace {
-                index += 1
-            }
-
-            if index < characters.count {
-                let isPunctuation = isBoundary(characters[index]) && !characters[index].isWhitespace
-                if isPunctuation {
-                    while index < characters.count,
-                          isBoundary(characters[index]),
-                          !characters[index].isWhitespace
-                    {
-                        index += 1
-                    }
-                } else {
-                    while index < characters.count,
-                          !characters[index].isWhitespace,
-                          !isBoundary(characters[index])
-                    {
-                        index += 1
-                    }
-                }
-            }
-
-        case .backward:
-            while index > 0, characters[index - 1].isWhitespace {
-                index -= 1
-            }
-
-            if index > 0 {
-                let isPunctuation = isBoundary(characters[index - 1]) && !characters[index - 1].isWhitespace
-                if isPunctuation {
-                    while index > 0,
-                          isBoundary(characters[index - 1]),
-                          !characters[index - 1].isWhitespace
-                    {
-                        index -= 1
-                    }
-                } else {
-                    while index > 0,
-                          !characters[index - 1].isWhitespace,
-                          !isBoundary(characters[index - 1])
-                    {
-                        index -= 1
-                    }
-                }
-            }
+        let step = direction == .forward ? 1 : -1
+        func adjacent() -> Character? {
+            let offset = step > 0 ? index : index - 1
+            return characters.indices.contains(offset) ? characters[offset] : nil
         }
-
+        while adjacent()?.isWhitespace == true {
+            index += step
+        }
+        guard let first = adjacent() else { return index }
+        let boundary = isBoundary(first)
+        while let next = adjacent(), !next.isWhitespace, isBoundary(next) == boundary {
+            index += step
+        }
         return index
     }
 }
