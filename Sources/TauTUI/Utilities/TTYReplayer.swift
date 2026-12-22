@@ -36,15 +36,29 @@ public func replayTTY(
     script: TTYScript,
     buildTUI: (VirtualTerminal) throws -> TUI) throws -> TTYReplayResult
 {
+    for event in script.events where event.type == .sleep {
+        if let ms = event.ms, ms > Int(UInt32.max / 1000) {
+            throw ReplayError.excessiveDelay
+        }
+    }
     let vt = VirtualTerminal(columns: script.columns ?? 80, rows: script.rows ?? 24)
     let tui = try buildTUI(vt)
+    // The default interactive Ctrl+C action exits the host process. A replay only ends the script.
+    var interrupted = false
+    let installHandler = tui.onControlC == nil
+    if installHandler {
+        tui.onControlC = { interrupted = true }
+    }
+    defer {
+        if installHandler { tui.onControlC = nil }
+    }
     try tui.start()
 
     for event in script.events {
         switch event.type {
         case .sleep:
             if let ms = event.ms, ms > 0 {
-                usleep(useconds_t(ms * 1000))
+                Thread.sleep(forTimeInterval: Double(ms) / 1000)
             }
         case .resize:
             vt.resize(columns: event.columns ?? vt.columns, rows: event.rows ?? vt.rows)
@@ -69,12 +83,19 @@ public func replayTTY(
             }()
             tui.apply(theme: palette)
         }
+        if interrupted { break }
         tui.renderNow()
     }
 
     tui.renderNow()
     tui.stop()
     return TTYReplayResult(snapshot: vt.snapshotLines(), outputLog: vt.outputLog)
+}
+
+private enum ReplayError: LocalizedError {
+    case excessiveDelay
+
+    var errorDescription: String? { "A sleep event must not exceed 4294967 milliseconds." }
 }
 
 private func parseKey(_ token: String) -> TerminalKey {

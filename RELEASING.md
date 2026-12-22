@@ -8,11 +8,13 @@ publication. Executable examples are built from source, not distributed binaries
 
 ## Prepare and rehearse
 
-Set `.release-version` to the version being prepared and finalize exactly one
+Set `.release-version` and the version printed by `Examples/ExampleSupport/ExampleCLI.swift` to the version being prepared and finalize exactly one
 `## X.Y.Z - YYYY-MM-DD` changelog section for it. Brackets around the version and
 an em dash before the date are accepted. Preserve the next `Unreleased` section.
 `.release-version` stays at the latest released version until release preparation;
 it is independent of any next-version heading marked `Unreleased`.
+
+After `swift build`, run `python3 scripts/test-cli.py .build/debug` to check all three version reports against `.release-version`.
 
 Merge the preparation PR and wait for all push CI checks on that exact protected
 `main` commit. Run a no-publish proof from that commit:

@@ -209,6 +209,8 @@ struct DemoCommand: SlashCommand {
 }
 ```
 
+Omitting `basePath` uses the current directory. Passing an empty or whitespace-only path disables file suggestions and leaves slash commands available.
+
 Features:
 - Type `/` for commands; Tab accepts the selected suggestion.
 - Tab also forces file completion (`./`, `~/`, `../`, relative paths).
@@ -252,6 +254,8 @@ public protocol Terminal: AnyObject {
 Virtual terminal cursors count display columns. OSC sequences end at the first BEL or ST, so links retain their labels even when the opening and closing sequences use different terminators.
 
 ## Examples
+
+All three examples accept `--help`, `-h` and `--version` without entering terminal mode. ChatDemo and KeyTester exit on Ctrl+C or end of input.
 
 - [TTYSampler](docs/ttysampler.md) replays JSON input on a virtual terminal.
 - `swift run ChatDemo` – Swift rewrite of `test/chat-simple.ts`: Markdown chat messages, autocomplete for `/clear` + `/delete`, loader spinner.

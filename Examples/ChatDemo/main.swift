@@ -1,3 +1,4 @@
+import ExampleSupport
 import Foundation
 import TauTUI
 
@@ -13,6 +14,10 @@ final class ChatViewModel {
         let terminal = ProcessTerminal()
         // Entire view model is main-actor bound to keep demo state serialized.
         self.tui = TUI(terminal: terminal)
+        terminal.onEndOfInput = { [weak tui] in
+            tui?.stop()
+            exit(0)
+        }
         // Autocomplete mirrors pi-tui: slash commands + file paths rooted at cwd.
         self.autocomplete = CombinedAutocompleteProvider(
             commands: [
@@ -36,6 +41,7 @@ final class ChatViewModel {
 @main
 struct ChatDemo {
     static func main() {
+        ExampleCLI.checkInteractiveArguments(for: "ChatDemo", description: "Chat locally with simulated replies.")
         let vm = ChatViewModel()
 
         vm.tui.addChild(Text(text: "Welcome to TauTUI Chat!\n\nType your message below. Press Ctrl+C to exit."))

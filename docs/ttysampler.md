@@ -43,11 +43,15 @@ swift run TTYSampler --script Examples/TTYSampler/markdown.json --scenario markd
 swift run TTYSampler --script Examples/TTYSampler/markdown-table.json --scenario markdownTable
 ```
 
+Run `swift run TTYSampler --help` for usage or `swift run TTYSampler --version` for the package version. The script path may also be the sole positional argument. Use `./` before a path that starts with a dash.
+
+Omit `--scenario` to select the editor. Invalid scenarios, blank values, repeated options and missing values fail before replay. Omit `--output` to print to stdout. The output must be a different file from the script.
+
 Use `--output snapshot.txt` to save the result with ANSI styling. The `select`, `markdown` and `markdownTable` fixtures have golden snapshots in `Tests/Fixtures/TTY`.
 
 ## Replaying a script
 
-Decode the JSON with `JSONDecoder`. The virtual terminal records scrollback, including the pending line. The replay calls `renderNow()` after each event and honors scripted delays.
+Decode the JSON with `JSONDecoder`. The virtual terminal records scrollback, including the pending line. The replay calls `renderNow()` after each event. A sleep above 4,294,967 milliseconds throws an error before replay. A scripted Ctrl+C returns the snapshot up to that event. A caller's custom Ctrl+C handler or disabled interception still takes precedence.
 
 ```swift
 import Foundation

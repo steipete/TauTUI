@@ -77,7 +77,9 @@ public final class ProcessTerminal: Terminal {
     private let inputFD: FileDescriptor
     private let outputFD: FileDescriptor
 
-    private var stdinSource: DispatchSourceRead?
+    package var onEndOfInput: (() -> Void)?
+
+    private var stdinSource: (any DispatchSourceProtocol)?
     private var resizeSource: DispatchSourceSignal?
     private var inputHandler: ((TerminalInput) -> Void)?
     private var resizeHandler: (() -> Void)?
@@ -186,22 +188,19 @@ public final class ProcessTerminal: Terminal {
         self.write(Self.kittyKeyboardProtocolEnable) // kitty keyboard protocol on
         self.terminalModesEnabled = true
 
-        let source = DispatchSource.makeReadSource(fileDescriptor: self.inputFD.rawValue, queue: .main)
-        source.setEventHandler { [weak self] in
-            guard let self else { return }
-            var buffer = [UInt8](repeating: 0, count: 4096)
-            let byteCount = buffer.withUnsafeMutableBytes { pointer -> Int in
-                do {
-                    return try self.inputFD.read(into: pointer)
-                } catch {
-                    return 0
-                }
-            }
-            guard byteCount > 0 else { return }
-            self.handleRawBytes(Array(buffer.prefix(byteCount)))
+        if self.onEndOfInput != nil, self.isRegularInput {
+            // A regular file at EOF may never signal readability, even for the first read.
+            let trigger = DispatchSource.makeUserDataAddSource(queue: .main)
+            trigger.setEventHandler { [weak self] in self?.readInput(drainFile: true) }
+            self.stdinSource = trigger
+            trigger.resume()
+            trigger.add(data: 1)
+        } else {
+            let source = DispatchSource.makeReadSource(fileDescriptor: self.inputFD.rawValue, queue: .main)
+            source.setEventHandler { [weak self] in self?.readInput(drainFile: false) }
+            self.stdinSource = source
+            source.resume()
         }
-        source.resume()
-        self.stdinSource = source
 
         signal(SIGWINCH, SIG_IGN)
         let resizeSource = DispatchSource.makeSignalSource(signal: SIGWINCH, queue: .main)
@@ -297,6 +296,36 @@ public final class ProcessTerminal: Terminal {
     }
 
     // MARK: - Input parsing
+
+    private var isRegularInput: Bool {
+        var info = stat()
+        return fstat(self.inputFD.rawValue, &info) == 0 && info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
+    }
+
+    private func readInput(drainFile: Bool) {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        repeat {
+            guard let count = try? buffer.withUnsafeMutableBytes({ try self.inputFD.read(into: $0) }) else {
+                return
+            }
+            guard count > 0 else {
+                self.stdinSource?.cancel()
+                self.onEndOfInput?()
+                return
+            }
+            self.handleRawBytes(Array(buffer.prefix(count)))
+        } while self.stdinSource != nil && (drainFile || self.inputHungUp)
+    }
+
+    /// Linux dispatch can deliver the last pipe bytes and hangup in a single callback.
+    private var inputHungUp: Bool {
+        #if os(Linux)
+        var descriptor = pollfd(fd: self.inputFD.rawValue, events: 0, revents: 0)
+        return poll(&descriptor, 1, 0) > 0 && descriptor.revents & Int16(POLLHUP) != 0
+        #else
+        false
+        #endif
+    }
 
     private func handleRawBytes(_ bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }
