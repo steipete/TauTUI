@@ -13,7 +13,7 @@ package enum ExampleCLI {
             exit(0)
         }
         if arguments == ["--version"] {
-            print("\(name) 0.2.4")
+            print("\(name) 0.2.5")
             exit(0)
         }
         return arguments
