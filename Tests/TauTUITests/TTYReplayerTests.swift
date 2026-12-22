@@ -4,6 +4,19 @@ import Testing
 
 @Suite("TTY replayer")
 struct TTYReplayerTests {
+    @MainActor @Test
+    func `replay preserves custom control C`() throws {
+        let data = Data(#"{"events":[{"type":"key","data":"c","modifiers":["ctrl"]}]}"#.utf8)
+        let script = try JSONDecoder().decode(TTYScript.self, from: data)
+        var called = false
+        _ = try replayTTY(script: script) { terminal in
+            let tui = TUI(terminal: terminal)
+            tui.onControlC = { called = true }
+            return tui
+        }
+        #expect(called)
+    }
+
     private func repoRoot() -> URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // TauTUITests

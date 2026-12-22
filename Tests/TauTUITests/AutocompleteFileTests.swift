@@ -4,6 +4,16 @@ import Testing
 
 @Suite("Autocomplete file suggestions")
 struct AutocompleteFileTests {
+    @Test(arguments: ["", " \t"])
+    func `blank base path disables file suggestions`(_ path: String) {
+        let provider = CombinedAutocompleteProvider(
+            staticCommands: [AutocompleteItem(value: "help", label: "/help")],
+            basePath: path)
+        #expect(provider.forceFileSuggestions(lines: [""], cursorLine: 0, cursorCol: 0) == nil)
+        #expect(provider.getSuggestions(lines: ["@"], cursorLine: 0, cursorCol: 1) == nil)
+        #expect(provider.getSuggestions(lines: ["/he"], cursorLine: 0, cursorCol: 3)?.items.first?.value == "help")
+    }
+
     @Test
     func `directories come first and are sorted`() throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

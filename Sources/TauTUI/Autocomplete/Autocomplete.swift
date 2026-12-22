@@ -73,7 +73,7 @@ extension AutocompleteProvider {
 public final class CombinedAutocompleteProvider: AutocompleteProvider {
     private let commands: [SlashCommand]
     private let staticCommands: [AutocompleteItem]
-    private let baseURL: URL
+    private let baseURL: URL?
     private let fileManager: FileManager
     private let attachmentRegex = try? NSRegularExpression(pattern: "@[^\\s]*$", options: [])
     private let pathRegex = try? NSRegularExpression(
@@ -89,7 +89,8 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
     {
         self.commands = commands
         self.staticCommands = staticCommands
-        self.baseURL = URL(fileURLWithPath: basePath)
+        self.baseURL = basePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? nil : URL(fileURLWithPath: basePath)
         self.fileManager = fileManager
     }
 
@@ -146,6 +147,7 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
         cursorLine: Int,
         cursorCol: Int) -> Bool
     {
+        guard self.baseURL != nil else { return false }
         guard lines.indices.contains(cursorLine) else { return true }
         let textBeforeCursor = String(lines[cursorLine].prefix(max(0, cursorCol)))
         if textBeforeCursor.hasPrefix("/"), !textBeforeCursor.contains(" ") {
@@ -212,8 +214,9 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
     }
 
     private func fileSuggestions(for context: PathContext) -> [AutocompleteItem] {
+        guard let baseURL else { return [] }
         let typedToken = context.isAttachment ? String(context.token.dropFirst()) : context.token
-        let resolved = self.resolvePath(typedToken)
+        let resolved = self.resolvePath(typedToken, baseURL: baseURL)
         let directoryURL: URL
         let searchPrefix: String
 
@@ -264,7 +267,7 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
         }
     }
 
-    private func resolvePath(_ typed: String) -> URL {
+    private func resolvePath(_ typed: String, baseURL: URL) -> URL {
         if typed.hasPrefix("/") {
             return URL(fileURLWithPath: typed).standardizedFileURL
         }
@@ -274,9 +277,9 @@ public final class CombinedAutocompleteProvider: AutocompleteProvider {
             return home.appendingPathComponent(suffix)
         }
         if typed.isEmpty {
-            return self.baseURL
+            return baseURL
         }
-        return self.baseURL.appendingPathComponent(typed)
+        return baseURL.appendingPathComponent(typed)
     }
 
     private func buildCompletionPath(

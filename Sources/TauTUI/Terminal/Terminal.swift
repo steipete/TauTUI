@@ -77,6 +77,8 @@ public final class ProcessTerminal: Terminal {
     private let inputFD: FileDescriptor
     private let outputFD: FileDescriptor
 
+    package var onEndOfInput: (() -> Void)?
+
     private var stdinSource: DispatchSourceRead?
     private var resizeSource: DispatchSourceSignal?
     private var inputHandler: ((TerminalInput) -> Void)?
@@ -188,17 +190,7 @@ public final class ProcessTerminal: Terminal {
 
         let source = DispatchSource.makeReadSource(fileDescriptor: self.inputFD.rawValue, queue: .main)
         source.setEventHandler { [weak self] in
-            guard let self else { return }
-            var buffer = [UInt8](repeating: 0, count: 4096)
-            let byteCount = buffer.withUnsafeMutableBytes { pointer -> Int in
-                do {
-                    return try self.inputFD.read(into: pointer)
-                } catch {
-                    return 0
-                }
-            }
-            guard byteCount > 0 else { return }
-            self.handleRawBytes(Array(buffer.prefix(byteCount)))
+            self?.readInput()
         }
         source.resume()
         self.stdinSource = source
@@ -297,6 +289,31 @@ public final class ProcessTerminal: Terminal {
     }
 
     // MARK: - Input parsing
+
+    private func readInput() {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        repeat {
+            guard let count = try? buffer.withUnsafeMutableBytes({ try self.inputFD.read(into: $0) }) else {
+                return
+            }
+            guard count > 0 else {
+                self.stdinSource?.cancel()
+                self.onEndOfInput?()
+                return
+            }
+            self.handleRawBytes(Array(buffer.prefix(count)))
+        } while self.stdinSource != nil && self.inputHungUp
+    }
+
+    /// Linux dispatch can deliver the last pipe bytes and hangup in a single callback.
+    private var inputHungUp: Bool {
+        #if os(Linux)
+        var descriptor = pollfd(fd: self.inputFD.rawValue, events: 0, revents: 0)
+        return poll(&descriptor, 1, 0) > 0 && descriptor.revents & Int16(POLLHUP) != 0
+        #else
+        false
+        #endif
+    }
 
     private func handleRawBytes(_ bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }

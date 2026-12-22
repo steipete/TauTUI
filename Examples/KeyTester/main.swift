@@ -1,3 +1,4 @@
+import ExampleSupport
 import Foundation
 import TauTUI
 
@@ -92,9 +93,14 @@ final class KeyLogger: Component {
 @main
 struct KeyTester {
     static func main() {
+        ExampleCLI.checkInteractiveArguments(for: "KeyTester", description: "Inspect keyboard and paste events.")
         let terminal = ProcessTerminal()
         terminal.emitsRawInputEvents = true
         let tui = TUI(terminal: terminal)
+        terminal.onEndOfInput = { [weak tui] in
+            tui?.stop()
+            exit(0)
+        }
         tui.apply(theme: ThemePalette.light())
         let logger = KeyLogger(requestRender: { @MainActor in
             tui.requestRender()

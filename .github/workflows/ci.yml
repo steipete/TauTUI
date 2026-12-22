@@ -9,7 +9,7 @@ jobs:
   lint:
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install linters (SwiftLint & SwiftFormat)
         run: |
@@ -39,11 +39,11 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Swift ${{ matrix.swift-version }}
         if: runner.os == 'Linux'
-        uses: SwiftyLab/setup-swift@v1.14.2
+        uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.14.2
         with:
           swift-version: ${{ matrix.swift-version }}
 
@@ -52,6 +52,9 @@ jobs:
 
       - name: Build
         run: swift build --configuration debug
+
+      - name: Verify CLI help, replay and terminal cleanup
+        run: python3 scripts/test-cli.py .build/debug
 
       - name: Test
         run: swift test --parallel

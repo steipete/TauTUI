@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [0.2.5] - Unreleased
 
+- Reject invalid or missing sampler options before replay and prevent snapshots from overwriting the input script. Blank autocomplete base paths disable file suggestions.
+- Report bad replay files and oversized delays without crashing. A scripted Ctrl+C ends replay without exiting the host process.
+- Show help and version information in all three examples before entering terminal mode. ChatDemo and KeyTester restore terminal settings and exit on end of input.
+
 ## [0.2.4] - 2026-12-21
 **Highlights:** Typing after Backspace or a combining mark now inserts text at the correct position. Lists and Markdown fit narrow terminals.
 

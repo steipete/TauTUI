@@ -1,11 +1,6 @@
+import ExampleSupport
 import Foundation
 import TauTUI
-
-struct CLIConfig {
-    let scriptPath: String
-    let scenario: Scenario
-    let outputPath: String?
-}
 
 enum Scenario: String {
     case editor
@@ -14,42 +9,88 @@ enum Scenario: String {
     case markdownTable
 }
 
-func parseArgs() -> CLIConfig? {
-    var scriptPath: String?
-    var scenario: Scenario = .editor
-    var output: String?
+private let usage = """
+Usage: TTYSampler --script <path> [--scenario editor|select|markdown|markdownTable] [--output <path>]
+       TTYSampler <path> [--scenario <name>] [--output <path>]
+       TTYSampler --help | --version
+Defaults to the editor scenario and standard output. Prefix paths starting with '-' with './'.
+"""
 
-    var idx = 1
-    let args = CommandLine.arguments
-    while idx < args.count {
-        let arg = args[idx]
-        switch arg {
-        case "--script":
-            idx += 1; if idx < args.count { scriptPath = args[idx] }
-        case "--scenario":
-            idx += 1; if idx < args.count, let sc = Scenario(rawValue: args[idx]) { scenario = sc }
-        case "--output":
-            idx += 1; if idx < args.count { output = args[idx] }
-        default:
-            scriptPath = arg
+private struct CLIConfig {
+    let script: URL
+    let scenario: Scenario
+    let output: URL?
+
+    init(arguments: [String]) {
+        var args = arguments.makeIterator()
+        var values: [String: String] = [:]
+        while let arg = args.next() {
+            let option: String
+            let value: String?
+            switch arg {
+            case "--script", "--output", "--scenario":
+                option = arg
+                value = args.next()
+            default:
+                guard !arg.hasPrefix("-") else {
+                    ExampleCLI.fail("Unknown option: \(arg)\n\(usage)")
+                }
+                option = "--script"
+                value = arg
+            }
+            guard let value, !value.hasPrefix("-"),
+                  !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
+                ExampleCLI.fail("\(option) requires a nonblank value.\n\(usage)")
+            }
+            guard values[option] == nil else {
+                ExampleCLI.fail("Specify \(option) only once.")
+            }
+            values[option] = value
         }
-        idx += 1
+        guard let path = values["--script"] else { ExampleCLI.fail("Missing --script path.\n\(usage)") }
+        guard let scenario = Scenario(rawValue: values["--scenario"] ?? "editor") else {
+            ExampleCLI.fail("Invalid --scenario. Choose editor, select, markdown or markdownTable.")
+        }
+        self.script = URL(fileURLWithPath: path)
+        self.scenario = scenario
+        self.output = values["--output"].map { URL(fileURLWithPath: $0) }
+        if let output, Self.sameFile(self.script, output) {
+            ExampleCLI.fail("--output must be different from the input script.")
+        }
     }
 
-    guard let scriptPath else { return nil }
-    return CLIConfig(scriptPath: scriptPath, scenario: scenario, outputPath: output)
+    private static func sameFile(_ input: URL, _ output: URL) -> Bool {
+        let source = input.resolvingSymlinksInPath()
+        let destination = output.resolvingSymlinksInPath()
+        if source == destination { return true }
+        let manager = FileManager.default
+        guard let a = try? manager.attributesOfItem(atPath: source.path),
+              let b = try? manager.attributesOfItem(atPath: destination.path),
+              let inode = a[.systemFileNumber] as? NSNumber,
+              let device = a[.systemNumber] as? NSNumber else { return false }
+        return inode == b[.systemFileNumber] as? NSNumber && device == b[.systemNumber] as? NSNumber
+    }
 }
 
-guard let config = parseArgs() else {
-    print("Usage: TTYSampler --script <path> [--scenario editor|select|markdown|markdownTable] [--output <path>]")
-    exit(1)
+@MainActor
+private func run(_ config: CLIConfig) throws {
+    let data = try Data(contentsOf: config.script)
+    let script = try JSONDecoder().decode(TTYScript.self, from: data)
+    let result = try replayTTY(script: script) { terminal in
+        makeTUI(terminal: terminal, scenario: config.scenario)
+    }
+    let joined = result.snapshot.joined(separator: "\n")
+    if let output = config.output {
+        try joined.write(to: output, atomically: true, encoding: .utf8)
+    } else {
+        print(joined)
+    }
 }
 
-let data = try Data(contentsOf: URL(fileURLWithPath: config.scriptPath))
-let script = try JSONDecoder().decode(TTYScript.self, from: data)
-
-let result = try replayTTY(script: script) { vt in
-    switch config.scenario {
+@MainActor
+private func makeTUI(terminal vt: VirtualTerminal, scenario: Scenario) -> TUI {
+    switch scenario {
     case .editor:
         let tui = TUI(terminal: vt)
         let editor = Editor()
@@ -88,9 +129,16 @@ let result = try replayTTY(script: script) { vt in
     }
 }
 
-let joined = result.snapshot.joined(separator: "\n")
-if let output = config.outputPath {
-    try joined.write(to: URL(fileURLWithPath: output), atomically: true, encoding: .utf8)
-} else {
-    print(joined)
+let arguments = ExampleCLI.arguments(for: "TTYSampler", usage: usage)
+if arguments.isEmpty {
+    print(usage)
+    exit(1)
+}
+
+do {
+    try run(CLIConfig(arguments: arguments))
+} catch is DecodingError {
+    ExampleCLI.fail("TTYSampler: invalid JSON replay script. Check the events and field types.")
+} catch {
+    ExampleCLI.fail("TTYSampler: \(error.localizedDescription)")
 }

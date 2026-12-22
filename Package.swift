@@ -31,17 +31,18 @@ let package = Package(
                 .product(name: "SystemPackage", package: "swift-system"),
                 .product(name: "DisplayWidth", package: "swift-displaywidth"),
             ]),
+        .target(name: "ExampleSupport", path: "Examples/ExampleSupport"),
         .executableTarget(
             name: "ChatDemo",
-            dependencies: ["TauTUI"],
+            dependencies: ["TauTUI", "ExampleSupport"],
             path: "Examples/ChatDemo"),
         .executableTarget(
             name: "KeyTester",
-            dependencies: ["TauTUI"],
+            dependencies: ["TauTUI", "ExampleSupport"],
             path: "Examples/KeyTester"),
         .executableTarget(
             name: "TTYSampler",
-            dependencies: ["TauTUI"],
+            dependencies: ["TauTUI", "ExampleSupport"],
             path: "Examples/TTYSampler",
             resources: [
                 .copy("sample.json"),
