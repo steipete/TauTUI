@@ -130,11 +130,6 @@ private func makeTUI(terminal vt: VirtualTerminal, scenario: Scenario) -> TUI {
 }
 
 let arguments = ExampleCLI.arguments(for: "TTYSampler", usage: usage)
-if arguments.isEmpty {
-    print(usage)
-    exit(1)
-}
-
 do {
     try run(CLIConfig(arguments: arguments))
 } catch is DecodingError {

@@ -82,6 +82,7 @@ with tempfile.TemporaryDirectory() as directory:
     output.write_bytes(b"original")
     sampler = "TTYSampler"
 
+    run(sampler, expected=1)
     for name in [sampler, "ChatDemo", "KeyTester"]:
         for flag in ["--help", "-h"]:
             help_text = run(name, flag)
@@ -89,6 +90,21 @@ with tempfile.TemporaryDirectory() as directory:
         assert run(name, "--version").decode().strip() == f"{name} {version}"
         if name != sampler:
             run(name, "--unknown", expected=1)
+            null_input = subprocess.run(
+                [products / name], stdin=subprocess.DEVNULL, timeout=10, capture_output=True, cwd=directory,
+                env={"HOME": directory, "PATH": os.defpath},
+            )
+            assert null_input.returncode == 0 and not null_input.stdout and not null_input.stderr
+            for payload in [b"", body, b"\x1b[200~" + b"x" * 4100 + b"\x1b[201~"]:
+                redirected_path = folder / "stdin.txt"
+                redirected_path.write_bytes(payload)
+                with redirected_path.open("rb") as redirected:
+                    file_input = subprocess.run(
+                        [products / name], stdin=redirected, timeout=10, capture_output=True, cwd=directory,
+                        env={"HOME": directory, "PATH": os.defpath},
+                    )
+                    assert file_input.returncode == 0 and redirected.tell() == len(payload)
+                    assert b"\x1b[?2004l" in file_input.stdout and b"\x1b[?25h" in file_input.stdout
             keyboard_interrupt(name)
             for payload in [b"", b"ordinary input", b"test\x03"]:
                 stream = run(name, data=payload)
@@ -118,8 +134,13 @@ with tempfile.TemporaryDirectory() as directory:
         (folder / "bad.json").write_bytes(payload)
         run(sampler, "bad.json", "--output", output.name, expected=1)
         assert output.read_bytes() == b"original"
-    (folder / "ctrl.json").write_text('{"events":[{"type":"key","data":"c","modifiers":["ctrl"]}]}')
-    assert run(sampler, "ctrl.json")
+    (folder / "before.json").write_text('{"events":[{"type":"key","data":"a"}]}')
+    (folder / "ctrl.json").write_text(
+        '{"events":[{"type":"key","data":"a"},{"type":"key","data":"c","modifiers":["ctrl"]},'
+        '{"type":"paste","data":"after-interrupt"}]}'
+    )
+    before = run(sampler, "before.json")
+    assert before and run(sampler, "ctrl.json") == before
     assert run(sampler, sample.name) == run(sampler, "--script", sample.name, "--scenario", "editor")
     for scenario, fixture in [("editor", "sample"), ("select", "select"),
                               ("markdown", "markdown"), ("markdownTable", "markdown-table")]:
@@ -130,4 +151,3 @@ with tempfile.TemporaryDirectory() as directory:
         if scenario != "editor":
             assert output.read_bytes() == Path(f"Tests/Fixtures/TTY/{fixture}.snapshot").read_bytes()
 print("CLI help, terminal cleanup, argument rejection and replay snapshots passed")
-
